@@ -55,7 +55,7 @@ Se il progetto ti piace, una ⭐ aiuta altre persone a trovarlo.
 
 ## Installazione
 
-Crogiolo è una **beta**: qualche spigolo c'è, e segnalarlo aiuta. I pacchetti sono per PC x86-64 e si trovano nella pagina [Releases](../../releases).
+Crogiolo è una **beta**: qualche bug c'è, e segnalarlo aiuta. I pacchetti sono per PC x86-64 e si trovano nella pagina [Releases](../../releases).
 
 **Debian, Ubuntu, Linux Mint, MX Linux**
 

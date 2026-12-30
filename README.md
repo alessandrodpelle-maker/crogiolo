@@ -55,7 +55,7 @@ If you like the project, a ⭐ helps other people find it.
 
 ## Install
 
-Crogiolo is a **beta**: expect rough edges, and please report them. Packages are for x86-64 PCs and are published on the [Releases](../../releases) page.
+Crogiolo is a **beta**: expect some bugs, and please report them. Packages are for x86-64 PCs and are published on the [Releases](../../releases) page.
 
 **Debian, Ubuntu, Linux Mint, MX Linux**
 
