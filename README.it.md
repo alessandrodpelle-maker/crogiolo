@@ -43,13 +43,13 @@ Crogiolo compila programmi molto diversi tra loro, dalle piccole utilità alle g
 
 I programmi là fuori sono migliaia e nessuno può provarli tutti da solo. **Ogni programma che provi rende Crogiolo migliore per tutti**, anche se non scrivi codice:
 
-| Hai… | Puoi… |
+| Hai… | Cosa fare |
 |---|---|
-| 5 minuti | Compilare un'app che ti piace. Se non riesce, [manda il log](../../issues/new?template=log.yml): i dati personali vengono tolti prima, e rileggi il testo prima di pubblicarlo. |
-| openSUSE o Arch | Raccontarci come va. Lì il supporto è sperimentale, e saresti tra i primi a provarlo. |
-| Un'altra lingua | Tradurre l'interfaccia: copia [`src/i18n_en.rs`](src/i18n_en.rs), scrivi i testi nella tua lingua, e a collegarlo all'app pensiamo noi. |
-| Un'idea | [Proporla](../../issues/new?template=idea.yml). |
-| Un po' di Rust | Leggere [CONTRIBUTING.md](CONTRIBUTING.md) e scegliere una [segnalazione aperta](../../issues). |
+| 5 minuti | Compila un'app che ti piace. Se non riesce, [manda il log](../../issues/new?template=log.yml): i dati personali vengono tolti prima, e rileggi il testo prima di pubblicarlo. |
+| openSUSE o Arch | Raccontaci come va. Lì il supporto è sperimentale, e saresti tra i primi a provarlo. |
+| Un'altra lingua | Traduci l'interfaccia: copia [`src/i18n_en.rs`](src/i18n_en.rs), scrivi i testi nella tua lingua, e a collegarlo all'app pensiamo noi. |
+| Un'idea | [Proponila](../../issues/new?template=idea.yml). |
+| Un po' di Rust | Leggi [CONTRIBUTING.md](CONTRIBUTING.md) e scegli una [segnalazione aperta](../../issues). |
 
 Se il progetto ti piace, una ⭐ aiuta altre persone a trovarlo.
 
