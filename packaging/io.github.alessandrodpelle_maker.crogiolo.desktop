@@ -1,0 +1,13 @@
+[Desktop Entry]
+Type=Application
+Name=Crogiolo
+GenericName=Source installer
+GenericName[it]=Installatore da sorgente
+Comment=Build and install apps from source (folder, archive or git repository)
+Comment[it]=Compila e installa programmi da sorgente (cartella, archivio o repository git)
+Exec=crogiolo
+Icon=crogiolo
+StartupWMClass=io.github.alessandrodpelle_maker.crogiolo
+Terminal=false
+Categories=Development;
+Keywords=compile;source;build;install;make;cmake;meson;cargo;sorgente;compilare;compila;installa;

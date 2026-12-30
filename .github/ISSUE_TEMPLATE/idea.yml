@@ -1,0 +1,22 @@
+name: Idea
+description: Suggest an improvement / Proponi un miglioramento
+labels: [enhancement]
+body:
+  - type: textarea
+    id: idea
+    attributes:
+      label: What would you like Crogiolo to do? / Che cosa vorresti che facesse Crogiolo?
+    validations:
+      required: true
+  - type: textarea
+    id: why
+    attributes:
+      label: When would it help you? / Quando ti servirebbe?
+      description: A real example is worth more than a long description. / Un esempio vero vale più di una lunga descrizione.
+  - type: checkboxes
+    id: help
+    attributes:
+      label: Can you help? / Puoi dare una mano?
+      options:
+        - label: I can try it on my PC / Posso provarla sul mio PC
+        - label: I can write the code / Posso scrivere il codice

@@ -1,0 +1,41 @@
+# I nomi dei campi («versione», «diagnosi», «log») e quello di questo file li usa src/report.rs.
+name: "Crogiolo: log di un problema / Problem log"
+description: Un programma non si compila o non parte? / An app does not build or start?
+title: "[log] "
+labels: ["log"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **Questa segnalazione è pubblica: rileggi il testo prima di inviarla.** L'app ha già copiato il log: incollalo nel campo «Log» con Ctrl+V.
+
+        **This report is public: read the text before you submit it.** The app has already copied the log: paste it into the «Log» field with Ctrl+V.
+  - type: textarea
+    id: log
+    attributes:
+      label: Log
+      description: Fai clic qui e premi Ctrl+V. / Click here and press Ctrl+V.
+      render: text
+    validations:
+      required: true
+  - type: textarea
+    id: note
+    attributes:
+      label: Cosa è successo / What happened
+      description: Facoltativo. Per esempio, il programma si apre ma non suona. / Optional. For example, the app opens but plays no sound.
+  - type: textarea
+    id: file
+    attributes:
+      label: File completo / Full file
+      description: Facoltativo. Se l'app ha detto che il log è lungo, trascina qui il file .txt che ha salvato. / Optional. If the app said the log is long, drag the .txt file it saved here.
+  - type: input
+    id: versione
+    attributes:
+      label: Versione dell'app e distro / App version and distro
+      description: La scrive l'app. / Filled in by the app.
+  - type: textarea
+    id: diagnosi
+    attributes:
+      label: Diagnosi / Diagnosis
+      description: La scrive l'app. / Filled in by the app.
+      render: text

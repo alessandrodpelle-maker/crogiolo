@@ -1,0 +1,22 @@
+[package]
+name = "crogiolo"
+version = "0.3.0"
+edition = "2024"
+repository = "https://github.com/alessandrodpelle-maker/crogiolo"
+rust-version = "1.88"
+description = "Build and install Linux apps from source with a graphical interface"
+license = "AGPL-3.0-or-later"
+authors = ["alessandrodpelle-maker"]
+
+[dependencies]
+gtk = "0.18"
+toml = "1.2.3"
+# Segnali ai processi (pausa, annulla) senza lanciare il programma «kill».
+libc = "0.2"
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+strip = true
+# Un solo blocco di ottimizzazione: binario più piccolo e un po' più veloce.
+codegen-units = 1
