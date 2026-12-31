@@ -92,10 +92,7 @@ pub fn remember(name: &str, source: &str, version: &str) {
 /// Link utile come origine per gli aggiornamenti? (Le cartelle locali no.)
 pub fn is_remote(input: &str) -> bool {
     let s = input.trim();
-    s.starts_with("https://")
-        || s.starts_with("http://")
-        || s.starts_with("git@")
-        || s.starts_with("git://")
+    crate::source::is_link(s)
 }
 
 /// Da dove arriva un progetto in una cartella locale, per gli aggiornamenti:

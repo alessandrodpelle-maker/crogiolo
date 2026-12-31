@@ -9,8 +9,10 @@
 use gtk::glib::translate::{ToGlibPtr, from_glib_none};
 use gtk::glib::{self, gobject_ffi};
 use gtk::prelude::*;
+use std::borrow::Cow;
 use std::cell::RefCell;
 use std::collections::VecDeque;
+use std::path::{Path, PathBuf};
 
 /// Azioni ricordate prima di un lavoro: di più non aiutano a capirlo.
 const PAST: usize = 100;
@@ -134,6 +136,85 @@ fn no_emails(t: &str) -> String {
         rest = &rest[end..];
     }
     out + rest
+}
+
+/// Nomi dati ai campi in cui non va un link (vedi [`typed`]).
+pub const NAME_FIELD: &str = "campo-nome";
+pub const VERSION_FIELD: &str = "campo-versione";
+
+/// Che cosa scrivere nel log di un testo scritto, incollato o trascinato. Negli appunti può
+/// esserci qualunque cosa, e i log finiscono in segnalazioni pubbliche: si tiene solo ciò che si
+/// riconosce (il link di un progetto, un percorso che esiste, un nome di pacchetto o una versione
+/// nel loro campo). Del resto si dice quanto è lungo.
+fn typed(field: &str, text: &str) -> String {
+    let t = text.trim();
+    if t.is_empty() {
+        return "(vuoto)".into();
+    }
+    let n = text.chars().count();
+    let short = t.len() <= 60;
+    match field {
+        // Solo un nome già valido: una password di solito ha maiuscole o altri segni.
+        NAME_FIELD if short && crate::detect::sanitize_pkgname(t) == t => t.into(),
+        NAME_FIELD => format!("testo che non è un nome di pacchetto ({n} caratteri)"),
+        VERSION_FIELD if short && crate::detect::sanitize_version(t) == t => t.into(),
+        VERSION_FIELD => format!("testo che non è una versione ({n} caratteri)"),
+        _ if crate::source::is_link(t) => match crate::source::project_link(t) {
+            Some(l) => cut(&l),
+            None => format!("link che non sembra di un progetto ({n} caratteri)"),
+        },
+        _ if !t.contains(char::is_whitespace) && t.starts_with(['/', '~']) || t.starts_with("file://") || Path::new(t).is_absolute() => {
+            let p = t.trim_start_matches("file://");
+            let full = match p.strip_prefix("~/") {
+                Some(r) => PathBuf::from(std::env::var_os("HOME").unwrap_or_default()).join(r),
+                None => PathBuf::from(p),
+            };
+            if full.is_dir() || full.is_file() && crate::source::archive_name(p) {
+                cut(p)
+            } else if full.exists() {
+                format!("file che non è un archivio ({n} caratteri)")
+            } else {
+                format!("percorso che non esiste ({n} caratteri)")
+            }
+        }
+        _ => format!("testo che non è un link ({n} caratteri)"),
+    }
+}
+
+/// Un file, una cartella o un link lasciato sulla finestra.
+pub fn dropped(what: &str) {
+    record(&format!("Trascinato nella finestra: {}", typed("", what)));
+}
+
+/// I log della 0.3.1 hanno per intero il testo scritto nei campi: prima di mandarli o di
+/// esportarli si riduce come nei log nuovi.
+pub fn clean_old_log(log: &str) -> Cow<'_, str> {
+    if !log.contains("App: Crogiolo 0.3.1 ") {
+        return Cow::Borrowed(log);
+    }
+    let line = |l: &str| -> Option<String> {
+        // «  [18:03:16] Scritto in «Nome»: testo»; con un altro giorno c'è anche la data.
+        let (time, rest) = l.strip_prefix("  [")?.split_once("] ")?;
+        let (head, text, field) = if let Some(text) = rest.strip_prefix("Trascinato nella finestra: ").or_else(|| rest.strip_prefix("Dropped on the window: ")) {
+            (&rest[..rest.len() - text.len()], text, "")
+        } else {
+            let name = rest.strip_prefix("Scritto in «").or_else(|| rest.strip_prefix("Typed in “"))?;
+            let (name, text) = name.split_once("»: ").or_else(|| name.split_once("”: "))?;
+            let field = match name {
+                "Nome pacchetto" | "Package name" => NAME_FIELD,
+                "Versione" | "Version" => VERSION_FIELD,
+                _ => "",
+            };
+            (&rest[..rest.len() - text.len()], text, field)
+        };
+        if time.len() > 14 || ["(vuoto)", "(empty)"].contains(&text) {
+            return None;
+        }
+        let new = typed(field, text);
+        let new = if head.starts_with(['T', 'D']) && head.contains(['“', 'w']) { crate::i18n::english_line(&new) } else { new };
+        Some(format!("  [{time}] {head}{new}"))
+    };
+    Cow::Owned(log.split('\n').map(|l| line(l).unwrap_or_else(|| l.to_string())).collect::<Vec<_>>().join("\n"))
 }
 
 fn cut(t: &str) -> String {
@@ -316,7 +397,7 @@ fn describe(kind: Kind, w: &gtk::Widget, response: Option<i32>) -> Option<String
             let e = w.downcast_ref::<gtk::Entry>()?;
             // Un testo nascosto è una password.
             (e.has_focus() && e.property::<bool>("visibility") && !e.is::<gtk::SpinButton>())
-                .then(|| format!("Scritto in «{}»: {}", field_name(w), if e.text().trim().is_empty() { "(vuoto)".into() } else { cut(&e.text()) }))
+                .then(|| format!("Scritto in «{}»: {}", field_name(w), typed(&e.widget_name(), &e.text())))
         }
         Kind::Enter => Some(format!("Premuto Invio in «{}»", field_name(w))),
         Kind::MenuItem => {
@@ -443,5 +524,45 @@ mod tests {
         assert_eq!(no_emails("a git@github.com:x/y.git b"), "a git@github.com:x/y.git b");
         assert_eq!(no_emails("Mario <mario.rossi@posta.it>, fine"), "Mario <***@***>, fine");
         assert_eq!(no_emails("https://u:t@sito.it/x @ y@"), "https://u:***@***/x @ y@");
+    }
+
+    #[test]
+    fn solo_testo_riconosciuto() {
+        let chat = "Ottimo! Ora crea il pacchetto da https://github.com/flameshot-org/flameshot, installalo e dimmi";
+        let n = chat.chars().count();
+        assert_eq!(typed("", chat), format!("testo che non è un link ({n} caratteri)"));
+        assert_eq!(typed("", "https://github.com/a/b poi segreto"), "testo che non è un link (34 caratteri)");
+        assert_eq!(typed("", "hunter2"), "testo che non è un link (7 caratteri)");
+        assert_eq!(typed("", "  "), "(vuoto)");
+        for ok in ["https://github.com/flameshot-org/flameshot", "https://github.com/a/b#v1.2", "git@github.com:a/b.git", "https://sito.it/x-1.2.tar.gz"] {
+            assert_eq!(typed("", ok), ok);
+        }
+        assert_eq!(typed("", "https://mario:segreto@github.com/a/b?private=1"), "https://github.com/a/b");
+        assert_eq!(typed("", "https://sito.it/x.zip?firma=abc#chiave"), "https://sito.it/x.zip");
+        for no in ["https://docs.google.com/document/d/1AbC/edit", "https://gist.github.com/a/123", "https://github.com/settings", "https://claude.ai/code/1"] {
+            assert_eq!(typed("", no), format!("link che non sembra di un progetto ({} caratteri)", no.len()));
+        }
+        assert_eq!(typed("", "/usr"), "/usr");
+        assert_eq!(typed("", "file:///etc/passwd"), "file che non è un archivio (18 caratteri)");
+        assert_eq!(typed("", "/non/esiste/diario segreto.txt"), "percorso che non esiste (30 caratteri)");
+        assert_eq!(typed(NAME_FIELD, "gtk-app2"), "gtk-app2");
+        assert_eq!(typed(NAME_FIELD, "Passw0rd!"), "testo che non è un nome di pacchetto (9 caratteri)");
+        assert_eq!(typed(VERSION_FIELD, "1.2.3+git1"), "1.2.3+git1");
+        assert_eq!(typed(VERSION_FIELD, "ciao a tutti"), "testo che non è una versione (12 caratteri)");
+        let en = crate::i18n::log_text_en("  [18:03:16] Scritto in «Versione»: testo che non è una versione (12 caratteri)");
+        assert!(en.contains("text that is not a version (12 characters)"), "{en}");
+    }
+
+    #[test]
+    fn log_della_0_3_1() {
+        let old = "App: Crogiolo 0.3.1 (installato)\n  [18:03:16] Scritto in «Oppure incolla un link»: Ottimo: il «coso» segreto\n  [18:03:45] Scritto in «Oppure incolla un link»: https://github.com/a/b\n  [30/12 18:03:46] Scritto in «Versione»: 1.2\n  [18:03:47] Scritto in «Nome pacchetto»: (vuoto)\n  [18:03:48] Typed in “Or paste a link”: Great secret\n  [18:03:49] Trascinato nella finestra: /non/esiste\nfine\n";
+        let new = clean_old_log(old);
+        println!("{new}");
+        assert!(!new.contains("segreto") && !new.contains("secret") && new.contains("“Or paste a link”: text that is not a link (12 characters)\n"));
+        assert!(new.contains("finestra: percorso che non esiste (11 caratteri)\nfine\n"));
+        for same in [": https://github.com/a/b\n", "[30/12 18:03:46] Scritto in «Versione»: 1.2\n", "pacchetto»: (vuoto)\n"] {
+            assert!(new.contains(same), "{same}");
+        }
+        assert_eq!(clean_old_log("App: Crogiolo 0.3.0 (x)\n  [1] Scritto in «a»: b"), "App: Crogiolo 0.3.0 (x)\n  [1] Scritto in «a»: b");
     }
 }

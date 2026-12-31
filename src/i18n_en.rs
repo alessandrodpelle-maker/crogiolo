@@ -717,7 +717,7 @@ static TEMPLATES: &[(&str, &str)] = &[
     ("Avviata con --version ha risposto con il codice {}: forse il programma non conosce quell'opzione. Provala a mano.", "Started with --version it answered with code {}: maybe the program does not know that option. Try it by hand."),
     ("{} — terminato con codice {}{}", "{} — exited with code {}{}"),
     ("Non posso preparare {}: {}", "Cannot prepare {}: {}"),
-    ("Non trovo «{}».", "Cannot find «{}»."),
+    ("Nel campo non c'è un link, né una cartella o un archivio che esiste. Incolla solo il link del progetto, per esempio https://github.com/autore/progetto", "The field has no link, nor a folder or archive that exists. Paste only the project's link, for example https://github.com/author/project"),
     ("«{}» non è un archivio che so aprire (tar.gz, tar.xz, tar.bz2, tar.zst, zip).", "«{}» is not an archive I can open (tar.gz, tar.xz, tar.bz2, tar.zst, zip)."),
     ("{}: aggiornato ({})", "{}: up to date ({})"),
     ("Il progetto non installa un file .desktop: non comparirà nel menù delle applicazioni. Avvialo dal terminale con: {}", "The project does not install a .desktop file: it will not appear in the applications menu. Start it from a terminal with: {}"),

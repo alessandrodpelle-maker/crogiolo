@@ -6,6 +6,7 @@
 
 use std::path::{Path, PathBuf};
 
+use gtk::glib::translate::ToGlibPtr;
 use gtk::prelude::*;
 use gtk::{gdk, gdk_pixbuf, glib};
 
@@ -140,6 +141,29 @@ pub fn menu(icon_name: &str, tip: &'static str, items: &[gtk::Button]) -> gtk::M
     pop.add(&col);
     b.set_popover(Some(&pop));
     b
+}
+
+/// Il tema ha questa icona, e il suo file c'è ancora?
+pub fn theme_has(icon: &gtk::gio::Icon) -> bool {
+    gtk::IconTheme::default().is_none_or(|t| {
+        t.lookup_by_gicon(icon, 36, gtk::IconLookupFlags::empty()).is_some_and(|i| i.filename().is_none_or(|f| f.starts_with("/org/gtk") || f.exists()))
+    })
+}
+
+/// Fa rileggere a GTK le cartelle delle icone. Da solo guarda se è cambiata «hicolor», non le
+/// cartelle dentro: in /usr/local, dove nessuno rifà l'indice delle icone, quella di un programma
+/// appena installato si vedrebbe solo riaprendo l'app.
+pub fn reread_icons() {
+    let Some(theme) = gtk::IconTheme::default() else { return };
+    let theme: *mut gtk::ffi::GtkIconTheme = theme.to_glib_none().0;
+    let mut dirs = std::ptr::null_mut();
+    let mut n = 0;
+    // SAFETY: si rimettono le cartelle che il tema ha già, da una copia che si libera dopo.
+    unsafe {
+        gtk::ffi::gtk_icon_theme_get_search_path(theme, &mut dirs, &mut n);
+        gtk::ffi::gtk_icon_theme_set_search_path(theme, dirs as _, n);
+        glib::ffi::g_strfreev(dirs);
+    }
 }
 
 /// Icona di un programma: un file (SVG o PNG) oppure quella generica.

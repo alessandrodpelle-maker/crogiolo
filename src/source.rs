@@ -142,6 +142,47 @@ fn is_url(s: &str) -> bool {
         || s.starts_with("git://")
 }
 
+/// Un link e nient'altro: niente testo prima o dopo.
+pub fn is_link(s: &str) -> bool {
+    is_url(s) && !s.contains(char::is_whitespace)
+}
+
+/// Il link di un progetto o di un archivio, senza credenziali né parametri, che possono essere
+/// segreti. None per gli altri link: anche il solo indirizzo di un documento può essere privato.
+pub fn project_link(url: &str) -> Option<String> {
+    if url.starts_with("git@") {
+        return Some(url.split(['?', '#']).next()?.to_string());
+    }
+    let (scheme, rest) = url.split_once("://")?;
+    let (rest, tag) = rest.split_once('#').map_or((rest, None), |(r, t)| (r, Some(t)));
+    let rest = rest.split('?').next()?;
+    let (host, path) = rest.split_once('/')?;
+    let host = host.rsplit('@').next()?.to_lowercase();
+    let clean = format!("{scheme}://{host}/{path}");
+    if archive_name(&clean) {
+        return Some(clean);
+    }
+    let forge = ["github", "gitlab", "gitea", "forgejo", "codeberg", "bitbucket", "sourceforge", "launchpad", "pagure", "savannah"].iter().any(|h| host.contains(h))
+        || host.starts_with("git.")
+        || ["git.sr.ht", "invent.kde.org", "salsa.debian.org"].contains(&host.as_str());
+    let project = !host.starts_with("gist.") && path.split('/').filter(|p| !p.is_empty()).count() >= 2;
+    if !(scheme == "git" || path.trim_end_matches('/').ends_with(".git") || forge && project) {
+        return None;
+    }
+    // «#versione»: la usa l'app per scaricare proprio quella.
+    let tag = tag.filter(|t| !t.is_empty() && t.len() <= 60 && t.chars().all(|c| c.is_ascii_alphanumeric() || "._+-/".contains(c)));
+    Some(tag.map_or(clean.clone(), |t| format!("{clean}#{t}")))
+}
+
+/// Si può usare come sorgente? Un link, oppure un percorso che esiste.
+pub fn usable(input: &str) -> bool {
+    is_link(input) || !is_url(input) && Path::new(input.trim_start_matches("file://")).exists()
+}
+
+/// Il testo non si ripete: può essere stato incollato per sbaglio, e i messaggi vanno nei log.
+pub const NOT_A_SOURCE: &str =
+    "✘ Nel campo non c'è un link, né una cartella o un archivio che esiste. Incolla solo il link del progetto, per esempio https://github.com/autore/progetto";
+
 /// Pagina di un sito di repository (GitHub, GitLab, Codeberg/Gitea…) → repository e versione:
 /// «…/progetto/releases/tag/v1.2», «…/progetto/-/tree/main», «…/progetto/src/branch/main».
 fn web_page_repo(url: &str) -> Option<(String, Option<String>)> {
@@ -709,7 +750,7 @@ pub fn clean_input(raw: &str) -> String {
         return lines.into_iter().next().unwrap_or_default();
     }
     let good = |l: &String| {
-        is_url(l) || Path::new(l.trim_start_matches("file://")).exists()
+        is_link(l) || Path::new(l.trim_start_matches("file://")).exists()
     };
     lines.iter().find(|l| good(l)).or(lines.first()).cloned().unwrap_or_default()
 }
@@ -724,7 +765,7 @@ fn prepare_raw(input: &str, ctx: &Ctx) -> Option<PathBuf> {
     let src_root = cache_dir().join("sorgenti");
     let _ = std::fs::create_dir_all(&src_root);
 
-    if is_url(input) {
+    if is_link(input) {
         // «repository#tag»: una versione precisa (lo usa l'aggiornamento delle app).
         let (input, mut git_tag) = match input.split_once('#') {
             Some((u, t)) if !t.is_empty() && !t.starts_with('/') && !t.contains(' ') && !archive_name(u) => {
@@ -854,7 +895,7 @@ rm -f \"$f.nuovo\" \"$e.nuovo\"";
     if p.is_file() {
         return extract(&p, &src_root, ctx);
     }
-    ctx.line(format!("✘ Non trovo «{input}»."));
+    ctx.line(NOT_A_SOURCE);
     None
 }
 

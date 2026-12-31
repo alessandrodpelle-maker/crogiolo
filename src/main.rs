@@ -457,6 +457,8 @@ fn build_ui(application: &gtk::Application) {
     sys_combo.set_active(Some(0));
     let name = gtk::Entry::builder().hexpand(true).build();
     let version = gtk::Entry::builder().width_chars(14).build();
+    name.set_widget_name(actions::NAME_FIELD);
+    version.set_widget_name(actions::VERSION_FIELD);
     let format = gtk::ComboBoxText::new();
     for f in Format::ALL {
         format.append_text(tr(f.label()));
@@ -1818,7 +1820,7 @@ fn build_ui(application: &gtk::Application) {
                 let path = glib::filename_from_uri(uri)
                     .map(|(p, _)| p.display().to_string())
                     .unwrap_or_else(|_| uri.to_string());
-                actions::record(&format!("Trascinato nella finestra: {path}"));
+                actions::dropped(&path);
                 // Fuori dal segnale: può aprirsi una finestra di scelta.
                 let a = a.clone();
                 glib::idle_add_local_once(move || {
@@ -2329,6 +2331,10 @@ impl App {
         let input = source::clean_input(&raw);
         if input != raw {
             self.ui.source.set_text(&input);
+        }
+        if !input.is_empty() && !source::usable(&input) {
+            self.tell(source::NOT_A_SOURCE);
+            return;
         }
         let Some(chosen) = self.resolve_source(&input) else { return };
         if chosen != input {
@@ -3258,7 +3264,9 @@ impl App {
             .flatten();
         dlg.close();
         let Some(path) = path else { return };
-        match std::fs::copy(src, &path) {
+        // Un log della 0.3.1 può avere un testo incollato per sbaglio.
+        let copy = std::fs::read(src).and_then(|b| std::fs::write(&path, actions::clean_old_log(&String::from_utf8_lossy(&b)).as_bytes()));
+        match copy {
             Ok(_) => self.tell(&format!("✔ Log salvato in {}", path.display())),
             Err(e) => self.tell(&format!("✘ Log non salvato: {e}")),
         }
@@ -3282,6 +3290,7 @@ impl App {
             _ => tr_line(&format!("{n} programmi installati")),
         });
         let mut new_versions = 0;
+        let mut icons_reread = false;
         for p in pkgs {
             let row = ui::hbox(10);
             ui::class(&row, &["ci-row"]);
@@ -3301,8 +3310,16 @@ impl App {
             }
             // Un'icona che il tema non ha apparirebbe come immagine rotta.
             .filter(|i| {
-                gtk::IconTheme::default()
-                    .is_none_or(|t| t.lookup_by_gicon(i, 36, gtk::IconLookupFlags::empty()).is_some())
+                // Un programma appena installato: GTK non si accorge da solo dell'icona nuova.
+                ui::theme_has(i) || !std::mem::replace(&mut icons_reread, true) && {
+                    ui::reread_icons();
+                    ui::theme_has(i)
+                }
+            })
+            // Il tema può non averla comunque (indice delle icone vecchio, misura insolita).
+            .or_else(|| match &launch {
+                Some(Launcher::Desktop(d)) => installed_icon(&p.name, d),
+                _ => None,
             })
             .unwrap_or_else(|| gtk::gio::ThemedIcon::new("application-x-executable").upcast());
             icon.set_from_gicon(&gicon, gtk::IconSize::Dnd);
@@ -3668,6 +3685,10 @@ impl App {
         let source = source::clean_input(source);
         if source.is_empty() {
             self.tell("⚠ Scrivi o scegli prima un sorgente da mettere in coda.");
+            return false;
+        }
+        if !source::usable(&source) {
+            self.tell(source::NOT_A_SOURCE);
             return false;
         }
         let Some(source) = self.resolve_source(&source) else { return false };
@@ -5338,6 +5359,17 @@ fn installed_launcher(name: &str) -> Option<Launcher> {
         .find(|f| f.rsplit('/').next() == Some(name))
         .or_else(|| bins.first())
         .map(|f| Launcher::Terminal(PathBuf::from(f.as_str())))
+}
+
+/// L'icona del .desktop presa dai file del pacchetto: SVG, altrimenti il PNG più grande.
+fn installed_icon(name: &str, desktop: &Path) -> Option<gtk::gio::Icon> {
+    let text = std::fs::read_to_string(desktop).ok()?;
+    let icon = text.lines().find_map(|l| l.strip_prefix("Icon="))?.trim().to_string();
+    let of_icon = |f: &String, ext: &str| Path::new(f).file_name().is_some_and(|n| n.to_string_lossy() == format!("{icon}.{ext}"));
+    let files = installed::files(name);
+    let size = |f: &String| std::fs::metadata(f).map(|m| m.len()).unwrap_or(0);
+    let file = files.iter().find(|f| of_icon(f, "svg")).or_else(|| files.iter().filter(|f| of_icon(f, "png")).max_by_key(|f| size(f)))?;
+    Some(gtk::gio::FileIcon::new(&gtk::gio::File::for_path(file)).upcast())
 }
 
 /// Nel contenitore «PC pulito»: prova l'AppImage e scrive l'esito in `result_dir/esito`

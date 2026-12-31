@@ -34,7 +34,7 @@ pub fn send_file(window: &gtk::ApplicationWindow, project: &str, log: &Path) -> 
     match std::fs::read(log) {
         // I log delle versioni vecchie possono avere dati che oggi si tolgono.
         Ok(b) => {
-            let text = crate::privacy::anonymize(&String::from_utf8_lossy(&b));
+            let text = crate::privacy::anonymize(&crate::actions::clean_old_log(&String::from_utf8_lossy(&b)));
             let file = log.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
             send(window, project, &file, &text)
         }
