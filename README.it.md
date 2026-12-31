@@ -69,6 +69,14 @@ sudo apt install ./crogiolo_*_amd64.deb
 sudo dnf install ./crogiolo-*.x86_64.rpm
 ```
 
+**openSUSE** (lo stesso `.rpm` di Fedora)
+
+```sh
+sudo zypper install --allow-unsigned-rpm ./crogiolo-*.x86_64.rpm
+```
+
+L'opzione serve perché il pacchetto non ha una firma RPM: senza, zypper si ferma.
+
 **Tutte le altre distro: AppImage**
 
 ```sh
@@ -81,7 +89,8 @@ Un solo file, niente da installare: porta con sé le sue librerie, glibc compres
 | Distro | Stato |
 |---|---|
 | Ubuntu 22.04, 24.04, 26.04 · Debian 12, 13 · Linux Mint 22 · MX Linux · Fedora 45 | ✅ provate |
-| openSUSE · Arch | 🧪 sperimentali: il codice c'è, ma non sono ancora state provate a dovere |
+| openSUSE Tumbleweed, Leap 16.1, 15.6 | 🧪 sperimentale: il `.rpm` si installa e l'app si apre (provato in contenitori), la compilazione dei programmi non è ancora stata provata a dovere |
+| Arch | 🧪 sperimentale: il codice c'è, ma non è ancora stata provata a dovere |
 
 ## Primi passi
 

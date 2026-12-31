@@ -2,7 +2,7 @@
 
 Tutte le funzioni nel dettaglio. Per una presentazione breve vedi il [README](../README.it.md); per le novità di ogni versione, [novita.md](novita.md).
 
-openSUSE e Arch sono **sperimentali**: l'app ha il codice per zypper e pacman, ma non è mai stata provata a fondo lì.
+openSUSE e Arch sono **sperimentali**: l'app ha il codice per zypper e pacman, ma non è mai stata provata a fondo lì. Su openSUSE Tumbleweed, Leap 16.1 e 15.6 il `.rpm` di Crogiolo si installa e l'app si apre (`sudo zypper install --allow-unsigned-rpm ./crogiolo-*.x86_64.rpm`).
 
 ## Cosa fa
 

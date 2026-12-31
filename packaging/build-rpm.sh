@@ -52,6 +52,11 @@ Obsoletes:      compila-installa < 1
 # pkexec: la finestra che chiede la password.
 Requires:       /usr/bin/pkexec
 Requires:       hicolor-icon-theme
+# Le icone dei pulsanti: su Fedora arrivano con GTK 3, su openSUSE sono solo consigliate.
+Requires:       adwaita-icon-theme
+# Legge le icone SVG: su openSUSE Leap 16.1 GTK 3 non lo installa. Dove non esiste (Fedora,
+# Tumbleweed) un pacchetto consigliato si ignora.
+Recommends:     gdk-pixbuf-loader-rsvg
 # Il contenitore, dove si compila se non si sceglie «Su questo PC».
 Recommends:     podman
 Recommends:     git-core
