@@ -20,6 +20,8 @@ static EXACT: &[(&str, &str)] = &[
     ("Il file scaricato non è quello firmato da chi pubblica Crogiolo: l'ho cancellato e non ho cambiato niente.", "The downloaded file is not the one signed by the publisher of Crogiolo: it was deleted and nothing was changed."),
     ("Questa versione non ha un pacchetto per il tuo PC: scaricala dalla pagina di GitHub.", "This version has no package for your PC: download it from the GitHub page."),
     ("Non posso scrivere nella cartella dell'AppImage: spostala nella tua cartella home, oppure scarica la nuova versione da GitHub.", "Cannot write to the AppImage's folder: move it to your home folder, or download the new version from GitHub."),
+    ("Non posso scrivere nella cartella in cui AM ha installato Crogiolo: aggiornalo dall'utente che l'ha installato, con il comando «am -u crogiolo».", "Cannot write to the folder where AM installed Crogiolo: update it from the user who installed it, with the command “am -u crogiolo”."),
+    ("Versione non registrata per AM/AppMan: {}", "Version not recorded for AM/AppMan: {}"),
     ("File scaricato e firma controllata.", "File downloaded and signature checked."),
     ("La nuova AppImage non parte su questo PC: ho tenuto quella che hai.", "The new AppImage does not start on this PC: the one you have was kept."),
     ("Nuova versione non installata: la password non è stata data, oppure il gestore dei pacchetti ha dato un errore (lo trovi in «Mostra dettagli», nella pagina «Compila»).", "New version not installed: the password was not given, or the package manager reported an error (see «Show details» on the «Build» page)."),
