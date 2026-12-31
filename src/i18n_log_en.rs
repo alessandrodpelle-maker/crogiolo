@@ -165,6 +165,7 @@ static LOG_EXACT: &[(&str, &str)] = &[
     ("un dispositivo collegato al PC", "a device connected to the PC"),
     ("uno strumento di sistema (vedi l'ultima riga)", "a system tool (see the last line)"),
     ("Il programma non si fa avviare da root: lo provo da utente normale.", "The program refuses to be started by root: testing it as a normal user."),
+    ("Il programma usa anche il MIDI, che nel contenitore non c'è: la finestra può dipendere da questo. Sul PC di solito c'è.", "The program also uses MIDI, which is not available in the container: the window may be caused by that. A PC usually has it."),
     ("Qui manca l'audio: lo riprovo con PipeWire acceso, come sul PC.", "There is no audio here: testing it again with PipeWire running, as on the PC."),
     ("la finestra non si carica (errore nei file QML)", "the window does not load (error in the QML files)"),
     ("Icone Breeze incluse (programma KDE): i pulsanti hanno le icone anche fuori da Plasma.", "Breeze icons included (KDE program): buttons have icons outside Plasma too."),

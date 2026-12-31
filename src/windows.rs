@@ -14,6 +14,14 @@ pub struct Window {
     pub title: String,
 }
 
+impl Window {
+    /// Finestra di dialogo che dal titolo è un errore (le prove si fanno con i messaggi in inglese).
+    pub fn is_error(&self) -> bool {
+        let t = self.title.to_lowercase();
+        self.dialog && ["error", "warning", "fail", "critical", "problem", "jack", "audio"].iter().any(|k| t.contains(k))
+    }
+}
+
 /// Testa di XWindowAttributes: si usano solo larghezza, altezza, stato e override_redirect.
 #[repr(C)]
 struct Attributes {
@@ -172,6 +180,8 @@ mod tests {
         assert_eq!(v.len(), 2);
         assert!(describe(&v).unwrap().contains("(«Errore», 300x100): può"));
         assert!(describe(&v[..1]).is_none());
+        let w = parse("dialogo\t392x128\tError — Qtractor\ndialogo\t300x100\tWelcome\nfinestra\t800x600\tError log\n");
+        assert_eq!(w.iter().map(Window::is_error).collect::<Vec<_>>(), [true, false, false]);
         assert!(describe(&v[1..]).unwrap().contains("nessun'altra finestra"));
     }
 }

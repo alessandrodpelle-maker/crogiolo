@@ -39,8 +39,29 @@ pub fn needed_libs(root: &Path) -> BTreeSet<String> {
 /// Librerie dichiarate dai programmi e dai moduli propri dell'AppDir, non da quelle di altri
 /// (usr/lib e le copie dei file di sistema).
 pub fn own_needed(appdir: &Path) -> BTreeSet<String> {
-    let lib = appdir.join("usr/lib");
-    needed_by(&appdir.join("usr"), &|p| p.parent() != Some(lib.as_path()) && !p.to_string_lossy().contains("/compila-installa-"))
+    needed_by(&appdir.join("usr"), &|p| is_own(appdir, p))
+}
+
+/// File del programma, non una libreria della distro né un'aggiunta dell'app.
+fn is_own(appdir: &Path, p: &Path) -> bool {
+    p.parent() != Some(appdir.join("usr/lib").as_path()) && !p.to_string_lossy().contains("/compila-installa-")
+}
+
+/// I file del programma chiamano una funzione che comincia così e che sta in una libreria?
+pub fn own_calls(appdir: &Path, prefix: &str) -> bool {
+    files(&appdir.join("usr"), &|p| is_own(appdir, p) && crate::package::is_elf(p)).chunks(200).any(|some| {
+        std::process::Command::new("readelf")
+            .args(["--dyn-syms", "-W"])
+            .args(some)
+            .env("LC_ALL", "C")
+            .output()
+            .is_ok_and(|o| calls(&String::from_utf8_lossy(&o.stdout), prefix))
+    })
+}
+
+/// «12: 0000000000000000 0 FUNC GLOBAL DEFAULT UND snd_pcm_open@ALSA_0.9 (3)» nell'elenco di readelf.
+fn calls(symbols: &str, prefix: &str) -> bool {
+    symbols.lines().any(|l| l.split_once(" UND ").is_some_and(|(_, n)| n.trim_start().starts_with(prefix)))
 }
 
 fn needed_by(root: &Path, keep: &dyn Fn(&Path) -> bool) -> BTreeSet<String> {
@@ -736,6 +757,13 @@ pub fn program_to_try(local: &Path, name: &str) -> Option<(String, bool)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn funzioni_chiamate() {
+        let s = "   Num:    Value          Size Type    Bind   Vis      Ndx Name\n    12: 0000000000000000     0 FUNC    GLOBAL DEFAULT  UND snd_seq_open@ALSA_0.9 (3)\n    13: 0000000000001139    22 FUNC    GLOBAL DEFAULT   14 snd_pcm_mia\n";
+        assert!(calls(s, "snd_seq_"));
+        assert!(!calls(s, "snd_pcm_"), "definita dal programma, non chiamata");
+    }
 
     #[test]
     fn errore_del_programma() {

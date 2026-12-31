@@ -39,10 +39,11 @@ fn adopt(new: &std::path::Path) {
 
 /// Cartella predefinita dei file di lavoro dentro `cache`. Chi ha già quella con il nome vecchio
 /// continua a usarla: le compilazioni iniziate contengono il percorso completo e, spostate, sarebbero
-/// da rifare.
+/// da rifare. Nel contenitore il nome è sempre quello vecchio, dove le cartelle sono montate: con i
+/// sorgenti in /root/.cache/crogiolo (chi usa l'app da root) esisterebbe anche l'altro.
 pub fn work_dir(cache: PathBuf) -> PathBuf {
     let (new, old) = (cache.join("crogiolo"), cache.join(OLD_NAME));
-    if !new.exists() && old.is_dir() { old } else { new }
+    if old.is_dir() && (!new.exists() || crate::container::inside()) { old } else { new }
 }
 
 /// Legge un file TOML (vuoto se manca o non è valido).

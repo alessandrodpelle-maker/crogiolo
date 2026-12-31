@@ -6336,12 +6336,12 @@ fn verify_launch(out: &Path, gui: bool, env: &[(&str, &str)], ctx: &Ctx) -> Veri
             // Il programma non conosce «--version»: se senza argomenti resta aperto, parte davvero.
             if crate::detect::which("xvfb-run").is_some() {
                 let l = launch_gui(out, 8, env, ctx);
+                if l.no_jack && crate::jack::CAN_ADD.swap(false, std::sync::atomic::Ordering::SeqCst) {
+                    return Verify::NeedJack;
+                }
                 if l.running {
                     ctx.line("  ✔ Si avvia (provata su uno schermo virtuale)");
                     return Verify::Ok;
-                }
-                if l.no_jack && crate::jack::CAN_ADD.swap(false, std::sync::atomic::Ordering::SeqCst) {
-                    return Verify::NeedJack;
                 }
             }
             ctx.line(format!(
@@ -6596,7 +6596,7 @@ struct GuiLaunch {
     with_display: bool,
     missing: Vec<crate::runtime::LaunchMissing>,
     error: Option<String>,
-    /// Si è chiuso perché non trova un server JACK.
+    /// Si è chiuso, o mostra solo un errore, perché non trova un server JACK.
     no_jack: bool,
     /// Si è chiuso perché qui non c'è qualcosa che sta sul PC (vedi absent_here).
     absent: Option<&'static str>,
@@ -6849,6 +6849,9 @@ fn launch_gui_as(out: &Path, args: &[&str], secs: u32, extra_env: &[(&str, &str)
                 && let Some(l) = crate::windows::describe(&windows)
             {
                 ctx.line(l);
+                if crate::jack::midi_absent() {
+                    ctx.line("  ℹ Il programma usa anche il MIDI, che nel contenitore non c'è: la finestra può dipendere da questo. Sul PC di solito c'è.");
+                }
             }
             let mut missing = crate::runtime::parse_launch(&text);
             let partial = crate::scripts::incomplete_modules(&text, &mut missing);
@@ -6914,7 +6917,7 @@ fn launch_gui_as(out: &Path, args: &[&str], secs: u32, extra_env: &[(&str, &str)
             }
             let crashed = crashed || no_gui.is_some();
             let error = no_gui.map(|l| format!("manca la parte grafica ({l})")).or(error);
-            let no_jack = crashed && crate::jack::server_missing(&text);
+            let no_jack = crashed && crate::jack::server_missing(&text) || crate::jack::error_dialog(&windows);
             let silent = code == 0 && !crashed && windows.is_empty();
             let absent = if crashed && ok_modules && missing.is_empty() { absent_here(&text) } else { None };
             return GuiLaunch {
