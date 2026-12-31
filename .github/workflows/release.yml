@@ -1,0 +1,167 @@
+# Pubblica una versione di Crogiolo: crea i pacchetti, li firma e apre la Release.
+#
+# Parte quando su main arriva una versione nuova: numero in Cargo.toml e testo della Release in
+# docs/versioni/<versione>.md. Se manca il testo, o la versione è già pubblicata, non fa niente.
+#
+# La chiave sta solo nell'ambiente «release» del repository (Settings → Environments), che va
+# limitato al ramo main: CROGIOLO_KEY (il contenuto di crogiolo.key) e CROGIOLO_KEY_PASSWORD.
+# La vede un solo passo, che esegue soltanto packaging/firma-automatica.sh.
+#
+# A mano (Actions → Release → Run workflow) fa la prova generale: crea, firma, controlla e non
+# pubblica. Nelle richieste di modifica che toccano questi file crea soltanto i pacchetti.
+name: Release
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+  pull_request:
+    paths: [.github/workflows/release.yml, 'packaging/**']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    outputs:
+      version: ${{ steps.v.outputs.version }}
+      build: ${{ steps.v.outputs.build }}
+      publish: ${{ steps.v.outputs.publish }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - id: v
+        run: |
+          version="$(sed -n 's/^version *= *"\(.*\)"/\1/p' Cargo.toml | head -1)"
+          echo "$version" | grep -Eqx '[0-9]+\.[0-9]+\.[0-9]+'
+          build=true publish=false
+          if [ "$GITHUB_EVENT_NAME" = push ]; then
+            tag="$(git ls-remote --tags origin "refs/tags/v$version")"
+            if [ -n "$tag" ]; then
+              echo "La $version è già pubblicata." >> "$GITHUB_STEP_SUMMARY"
+              build=false
+            elif [ ! -f "docs/versioni/$version.md" ]; then
+              echo "Manca docs/versioni/$version.md: la $version non si pubblica ancora." >> "$GITHUB_STEP_SUMMARY"
+              build=false
+            else
+              grep -qF "crogiolo_${version}_amd64.deb" "docs/versioni/$version.md"
+              publish=true
+            fi
+          fi
+          { echo "version=$version"; echo "build=$build"; echo "publish=$publish"; } >> "$GITHUB_OUTPUT"
+
+  test:
+    needs: check
+    if: needs.check.outputs.build == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: |
+          sudo apt-get update
+          sudo apt-get install -y libgtk-3-dev cmake meson ninja-build ccache patchelf
+      - run: rustup toolchain install stable --profile minimal
+      - run: cargo +stable test --locked
+
+  packages:
+    needs: check
+    if: needs.check.outputs.build == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: |
+          sudo apt-get update
+          sudo apt-get install -y podman uidmap squashfs-tools libgtk-3-dev
+      - run: rustup toolchain install stable --profile minimal && rustup default stable
+      - run: sh packaging/build-release.sh "$RUNNER_TEMP/release"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: packages
+          path: ${{ runner.temp }}/release
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
+
+  sign:
+    needs: [check, test, packages]
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    environment: release
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: packages
+          path: release
+      - run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends minisign
+      - name: Sign
+        env:
+          CROGIOLO_KEY: ${{ secrets.CROGIOLO_KEY }}
+          CROGIOLO_KEY_PASSWORD: ${{ secrets.CROGIOLO_KEY_PASSWORD }}
+        run: sh packaging/firma-automatica.sh release
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: signature
+          path: release/crogiolo-aggiornamento.toml.minisig
+          if-no-files-found: error
+          retention-days: 1
+
+  publish:
+    needs: [check, sign]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    env:
+      VERSION: ${{ needs.check.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          path: release
+          merge-multiple: true
+      # Lo stesso controllo che fa l'app di chi si aggiorna.
+      - name: Verify with Crogiolo itself
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y "./release/crogiolo_${VERSION}_amd64.deb"
+          crogiolo --verifica-aggiornamento release
+      # Con i file nello stesso comando la Release resta una bozza finché non sono tutti caricati.
+      - name: Publish
+        if: needs.check.outputs.publish == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "v$VERSION" release/* --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+            --title "Crogiolo $VERSION" --notes-file "docs/versioni/$VERSION.md" --latest
+      - name: Download again and verify
+        if: needs.check.outputs.publish == 'true'
+        run: |
+          mkdir published && cd published
+          for f in ../release/*; do
+            curl -fsSL --retry 5 --retry-all-errors -O "https://github.com/$GITHUB_REPOSITORY/releases/latest/download/${f##*/}"
+          done
+          crogiolo --verifica-aggiornamento .
+      - name: Summary
+        run: |
+          if [ "${{ needs.check.outputs.publish }}" = true ]; then
+            echo "Crogiolo $VERSION pubblicato." >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "Prova riuscita: Crogiolo $VERSION creato, firmato e controllato. Niente è stato pubblicato." >> "$GITHUB_STEP_SUMMARY"
+          fi

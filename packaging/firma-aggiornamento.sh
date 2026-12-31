@@ -8,9 +8,13 @@
 # «crogiolo --crea-aggiornamento CARTELLA». Dopo la firma, «crogiolo --verifica-aggiornamento
 # CARTELLA» controlla tutto con la chiave pubblica che sta dentro l'app.
 #
-# La chiave privata resta in ~/chiave-crogiolo, protetta da una password. Non va mai caricata su
-# GitHub né mandata a nessuno: chi ha la chiave e la password può far installare qualunque cosa a
-# chi usa Crogiolo. Se si perde, le copie già installate non si aggiornano più da sole.
+# Di norma non serve: firma e pubblicazione le fa .github/workflows/release.yml con
+# firma-automatica.sh. Questo resta per creare la chiave e per firmare a mano se GitHub non va.
+#
+# La chiave privata resta in ~/chiave-crogiolo, protetta da una password, e nei segreti
+# dell'ambiente «release» del repository. Non va mai messa tra i file del repository né mandata a
+# nessuno: chi ha la chiave e la password può far installare qualunque cosa a chi usa Crogiolo. Se
+# si perde, le copie già installate non si aggiornano più da sole.
 set -e
 
 DIR="$HOME/chiave-crogiolo"
