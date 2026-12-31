@@ -123,9 +123,7 @@ fn run(pid: u32, pidfile: Option<&Path>, state: &Mutex<State>, done: &AtomicBool
             continue;
         }
         let t = Instant::now();
-        let mut roots = vec![pid];
-        roots.extend(pidfile.and_then(container_pid));
-        let stopped = stop_trees(&roots);
+        let stopped = stop_trees(&[target(pid, pidfile)]);
         let took = t.elapsed();
         // Media con il giro prima: un singolo ritardo non deve contare troppo.
         stopping = (stopping + took) / 2;
@@ -135,6 +133,13 @@ fn run(pid: u32, pidfile: Option<&Path>, state: &Mutex<State>, done: &AtomicBool
         resume(&stopped);
         drop(guard);
     }
+}
+
+/// Quale albero fermare. Partito il contenitore, il comando podman resta in marcia: non lavora, e
+/// inoltra al contenitore ogni segnale CONT che riceve (dieci volte al secondo, anche quando il
+/// contenitore è già finito: «forwarding signal 18 to container …: container has already been removed»).
+fn target(pid: u32, pidfile: Option<&Path>) -> u32 {
+    pidfile.and_then(container_pid).unwrap_or(pid)
 }
 
 fn container_pid(file: &Path) -> Option<u32> {
@@ -230,6 +235,19 @@ mod tests {
         assert_eq!(scaled(20, 100), 20);
         assert_eq!(scaled(20, 70), 29);
         assert_eq!(scaled(8, 10), 80);
+    }
+
+    #[test]
+    fn partito_il_contenitore_podman_resta_in_marcia() {
+        let f = std::env::temp_dir().join(format!("ci-pidfile-{}", std::process::id()));
+        let _ = std::fs::remove_file(&f);
+        assert_eq!(target(500, None), 500);
+        assert_eq!(target(500, Some(&f)), 500);
+        std::fs::write(&f, "").unwrap();
+        assert_eq!(target(500, Some(&f)), 500);
+        std::fs::write(&f, "777\n").unwrap();
+        assert_eq!(target(500, Some(&f)), 777);
+        let _ = std::fs::remove_file(&f);
     }
 
     /// Tempo di CPU (utente + sistema) di un processo, in secondi.

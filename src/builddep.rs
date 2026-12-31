@@ -600,10 +600,11 @@ pub fn same_upstream(ours: &str, distro_version: &str) -> bool {
         v[..ends.min().unwrap_or(v.len())].to_string()
     };
     let d = plain(v.rsplit_once('-').map_or(v, |(u, _)| u));
-    let ours = plain(ours.trim_start_matches('v'));
-    ours == d
-        || ours.starts_with(&format!("{d}."))
-        || (d.starts_with(&ours) && d[ours.len()..].starts_with('.'))
+    let ours = ours.trim_start_matches('v');
+    // Di un commit preso da git conta il numero da cui viene, se la distro non ha proprio quello.
+    [ours, crate::gitversion::without_commit(ours)].into_iter().map(plain).any(|ours| {
+        ours == d || ours.starts_with(&format!("{d}.")) || (d.starts_with(&ours) && d[ours.len()..].starts_with('.'))
+    })
 }
 
 /// Versione a monte per mostrarla e confrontarla: senza epoca né revisione della distro e senza

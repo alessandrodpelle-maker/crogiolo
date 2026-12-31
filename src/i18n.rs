@@ -79,6 +79,11 @@ fn translate(s: &str) -> Option<&'static str> {
     table().get(s).copied()
 }
 
+/// In inglese anche se l'app è in italiano.
+pub fn english_line(s: &str) -> String {
+    translate_line(s)
+}
+
 /// Traduzione di una riga qualsiasi: testo fisso, modello con parti variabili, con o senza
 /// i segni iniziali del log («│ », «▶ », «✔ »…).
 pub fn tr_line(s: &str) -> String {

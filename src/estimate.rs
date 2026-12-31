@@ -65,6 +65,35 @@ fn corrected(old: f64, measured: f64) -> Option<f64> {
     (measured > old * 0.35).then(|| ((old + measured) / 2.0).clamp(0.1, 20.0))
 }
 
+/// Cronometro del lavoro vero: fermo durante la pausa. Nel contenitore la pausa congela anche
+/// questo processo, che non ne sa niente: si vede dal salto tra un controllo e l'altro.
+pub struct Stopwatch(std::sync::Arc<std::sync::atomic::AtomicU64>);
+
+impl Stopwatch {
+    pub fn start(paused: std::sync::Arc<std::sync::atomic::AtomicBool>) -> Self {
+        use std::sync::atomic::Ordering::SeqCst;
+        let ms = std::sync::Arc::new(std::sync::atomic::AtomicU64::new(0));
+        let weak = std::sync::Arc::downgrade(&ms);
+        std::thread::spawn(move || {
+            let mut last = std::time::Instant::now();
+            loop {
+                std::thread::sleep(std::time::Duration::from_millis(200));
+                let Some(ms) = weak.upgrade() else { break };
+                let dt = last.elapsed().as_millis() as u64;
+                last = std::time::Instant::now();
+                if !paused.load(SeqCst) {
+                    ms.fetch_add(dt.min(1000), SeqCst);
+                }
+            }
+        });
+        Stopwatch(ms)
+    }
+
+    pub fn seconds(&self) -> f64 {
+        self.0.load(std::sync::atomic::Ordering::SeqCst) as f64 / 1000.0
+    }
+}
+
 pub fn learn(w: Work, seconds: f64, jobs: usize) {
     if seconds < 20.0 {
         return;
@@ -99,6 +128,16 @@ pub fn guess(w: Work, jobs: usize) -> (String, u64) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn cronometro_fermo_in_pausa() {
+        let paused = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let w = Stopwatch::start(paused.clone());
+        std::thread::sleep(std::time::Duration::from_millis(1000));
+        paused.store(true, std::sync::atomic::Ordering::SeqCst);
+        std::thread::sleep(std::time::Duration::from_millis(1500));
+        assert!((0.5..1.4).contains(&w.seconds()), "{}", w.seconds());
+    }
 
     #[test]
     fn unita_della_stima() {

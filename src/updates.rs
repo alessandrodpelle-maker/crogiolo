@@ -207,7 +207,8 @@ pub fn newer(candidate: &str, installed: &str) -> bool {
     let (c, i) = (version_key(candidate), version_key(installed));
     // «26.12» e «26.12.0» sono la stessa versione.
     let end = |v: &[u64]| v.iter().rposition(|n| *n != 0).map_or(0, |i| i + 1);
-    !c.is_empty() && c[..end(&c)] > i[..end(&i)]
+    // La versione finale è più nuova di quella di prova con lo stesso numero («3.6.0~dev»).
+    !c.is_empty() && (c[..end(&c)] > i[..end(&i)] || c[..end(&c)] == i[..end(&i)] && crate::gitversion::is_trial(installed) && !is_prerelease(candidate))
 }
 
 /// Versione del programma dentro quella del pacchetto: «1:26.12-1+debian13» → «26.12».

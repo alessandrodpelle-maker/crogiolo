@@ -34,6 +34,14 @@ Building a program means running code written by its authors. Crogiolo reduces t
 - When a library is too new for a project, Crogiolo may read recipes and source patches published by other distributions. It applies them to the code but does not run their scripts.
 - There is no telemetry. Checking for updates contacts only the site of each project.
 
+**Updates of Crogiolo**
+
+- Once a day, at startup, Crogiolo reads a small file from the Releases page of this repository. You can turn this off in Settings. Nothing is installed until you click **Update**.
+- That file lists the version and the SHA-256 of each package, and it is signed (minisign, Ed25519). The public key is inside the app; the private key is not stored on GitHub. Someone who only takes over the GitHub account cannot make installed copies accept a package.
+- An older signed file is ignored, so nobody can push you back to an old version.
+- After your password, root checks the SHA-256 again on its own copy of the package before installing it.
+- The first installation is not covered: download it only from this repository.
+
 ## Logs
 
 Saved and exported logs have your user name, account name, PC name, home folder, credentials in web addresses and disk identifiers removed. Filters can miss something: read a log before you publish it.

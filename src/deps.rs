@@ -422,8 +422,12 @@ pub fn compat_flags(lines: &[String]) -> (Vec<String>, Vec<String>) {
                 && (l.contains("too many arguments to function") && l.contains("expected 0")
                     || l.contains("cannot use keyword '")
                     || l.contains("conflicting types for") && l.contains("(void)'"));
+        // Codice di quell'epoca ha spesso anche variabili definite in più file, che si scoprono solo
+        // al collegamento: con «-fcommon» subito (era il comportamento normale fino al GCC 9) si
+        // risparmia un giro intero. Vale solo per il C: chi non ne ha bisogno non cambia.
         if c23 {
             add(&mut c, "-std=gnu17".into());
+            add(&mut c, "-fcommon".into());
         }
         if let Some(h) = forgotten_header(l) {
             add(&mut cxx, format!("-include {h}"));
@@ -1751,7 +1755,8 @@ mod tests {
             "types.h:9:14: error: cannot use keyword 'false' as enumeration constant",
         ] {
             assert!(is_relevant(l));
-            assert_eq!(compat_flags(&[l.to_string()]).0, ["-std=gnu17"]);
+            assert_eq!(compat_flags(&[l.to_string()]).0, ["-std=gnu17", "-fcommon"]);
+            assert!(compat_flags(&[l.to_string()]).1.is_empty());
         }
         let (c, cxx) = compat_flags(&v);
         assert_eq!(c, ["-fcommon", "-Wno-error=implicit-function-declaration", "-Wno-error=unused-variable"]);

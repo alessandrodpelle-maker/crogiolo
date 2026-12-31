@@ -31,7 +31,7 @@ La storia la conosci. L'app che vuoi è su GitHub, ma la tua distro ha una versi
 - 🧼 **Tiene pulito il PC**: di norma succede tutto in un contenitore [podman](https://podman.io) senza privilegi. Per compilare non serve la password.
 - 🚀 **Crea AppImage che viaggiano**: dentro ci sono librerie, plugin, traduzioni e, se serve, anche la glibc, così un'app fatta su una distro recente può partire su quelle più vecchie.
 - ✅ **Prova prima di consegnare**: le AppImage si avviano su una copia pulita della distro, e i pacchetti fatti nel contenitore ci si installano. Se manca qualcosa te lo dice Crogiolo, non chi userà la tua app.
-- 🔄 **Tiene aggiornate le app**: ricorda da dove arriva ogni programma e lo ricompila quando esce una versione nuova.
+- 🔄 **Tiene aggiornate le app**: ricorda da dove arriva ogni programma e lo ricompila quando esce una versione nuova. Anche Crogiolo si aggiorna, con un clic e solo con pacchetti firmati.
 - 🩺 **Spiega gli errori**: ogni log comincia con una diagnosi in parole semplici: che cosa si è rotto, perché e che cosa fare.
 - 🔒 **Ti rispetta**: niente telemetria, niente account, nessun server nostro.
 
@@ -72,8 +72,8 @@ sudo dnf install ./crogiolo-*.x86_64.rpm
 **Tutte le altre distro: AppImage**
 
 ```sh
-chmod +x Crogiolo-*-x86_64.AppImage
-./Crogiolo-*-x86_64.AppImage
+chmod +x Crogiolo-x86_64.AppImage
+./Crogiolo-x86_64.AppImage
 ```
 
 Un solo file, niente da installare: porta con sé le sue librerie, glibc compresa, quindi parte anche su distro più vecchie. Gli strumenti per compilare (podman e gli altri) restano quelli della tua distro: ci pensa **Installa strumenti**.

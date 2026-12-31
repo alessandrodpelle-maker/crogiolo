@@ -70,7 +70,10 @@ fn phases(lines: &[String]) -> Vec<Phase> {
             continue;
         }
         let Some(p) = out.last_mut() else { continue };
-        if t.starts_with("$ ") {
+        if t.starts_with(['⏸', '⏵']) {
+            // La pausa la mette l'utente a metà di un comando: non è una riga di quel comando.
+            p.notes.push(t.to_string());
+        } else if t.starts_with("$ ") {
             running[level] = true;
             p.tools.push(t.to_string());
         } else if running[level] || t.starts_with('┊') {

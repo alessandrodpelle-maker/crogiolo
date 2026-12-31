@@ -4556,6 +4556,14 @@ fn appimage_attempt(
             args.extend(["--deploy-deps-only".into(), d.display().to_string()]);
         }
     }
+    let input: Vec<PathBuf> =
+        crate::glibdata::input_modules(&linked, ctx).into_iter().filter(|d| !fixes.system_plugin_dirs.contains(d)).collect();
+    if !input.is_empty() {
+        ctx.line("  Moduli per scrivere con IBus e Fcitx inclusi: quelli del PC possono non andare d'accordo con le librerie dell'AppImage");
+        for d in copy_system_plugins(&appdir, &input) {
+            args.extend(["--deploy-deps-only".into(), d.display().to_string()]);
+        }
+    }
     let nss = nss_modules(&linked);
     if !nss.is_empty() {
         ctx.line("  Moduli che la libreria NSS (certificati e cifratura) apre mentre gira: li includo");
@@ -5443,6 +5451,15 @@ fn add_compat(
 /// si vede subito e non al primo avvio. Il file resta comunque in uscita.
 fn verify_appimage(dir: &Path, out: &Path, known_plugins: &[PathBuf], ctx: &Ctx) -> Verify {
     ctx.line("▶ Prova dell'AppImage creata");
+    let v = check_appimage(dir, out, known_plugins, ctx);
+    // Chiude la fase, così nel log ha la sua durata; se non va, una riga «✘» l'ha già chiusa.
+    if !matches!(v, Verify::Fail) {
+        ctx.line("✔ Prova dell'AppImage creata");
+    }
+    v
+}
+
+fn check_appimage(dir: &Path, out: &Path, known_plugins: &[PathBuf], ctx: &Ctx) -> Verify {
     let work = work_dir(dir).join("prova-appimage");
     let _ = std::fs::remove_dir_all(&work);
     if std::fs::create_dir_all(&work).is_err() {
@@ -6185,6 +6202,9 @@ fn obtainable(libs: &[String], ctx: &Ctx) -> Vec<String> {
 fn verify_launch(out: &Path, gui: bool, env: &[(&str, &str)], ctx: &Ctx) -> Verify {
     if gui {
         let l = launch_gui(out, 15, env, ctx);
+        for m in &l.mismatched {
+            ctx.line(format!("  ⚠ Una libreria del PC non va d'accordo con quelle dell'AppImage: {m}"));
+        }
         if l.svg_missing {
             ctx.line("  Le immagini SVG del programma non si caricano (Unsupported image format)");
             return Verify::NeedSvg;
@@ -6560,6 +6580,8 @@ fn launch_excerpt(text: &str) -> Vec<String> {
 struct GuiLaunch {
     /// Pacchetto di dati che il programma dice di volere.
     asks: Option<String>,
+    /// «/usr/lib/…/libibus-1.0.so.5: undefined symbol: …», senza ripetizioni.
+    mismatched: Vec<String>,
     /// Ultimo errore di Python scritto dal programma («FileNotFoundError: …»).
     python_error: Option<String>,
     /// Quell'errore viene da qualcosa che il contenitore non ha (vedi [`services_error`]).
@@ -6578,6 +6600,22 @@ struct GuiLaunch {
     no_jack: bool,
     /// Si è chiuso perché qui non c'è qualcosa che sta sul PC (vedi absent_here).
     absent: Option<&'static str>,
+}
+
+/// Librerie e moduli aperti mentre il programma gira che chiedono funzioni a una libreria di
+/// un'altra versione: il programma va avanti, ma senza quella parte.
+fn mismatched_libraries(text: &str) -> Vec<String> {
+    let mut v: Vec<String> = Vec::new();
+    for l in text.lines().filter(|l| l.contains(": undefined symbol: ")) {
+        let Some((before, symbol)) = l.split_once(": undefined symbol: ") else { continue };
+        let lib = before.rsplit(' ').next().unwrap_or(before);
+        let symbol = symbol.split([',', ' ']).next().unwrap_or(symbol);
+        let m = format!("{lib} ({symbol})");
+        if lib.contains(".so") && !v.contains(&m) && v.len() < 5 {
+            v.push(m);
+        }
+    }
+    v
 }
 
 /// Il programma si è chiuso perché l'ambiente di prova non ha una parte del PC: scheda MIDI,
@@ -6884,6 +6922,7 @@ fn launch_gui_as(out: &Path, args: &[&str], secs: u32, extra_env: &[(&str, &str)
                 asks: crate::distro_data::named_in(&text),
                 no_services: crate::joblog::last_python_error(&text).and_then(|e| services_error(&text, &e)),
                 python_error: crate::joblog::last_python_error(&text),
+                mismatched: mismatched_libraries(&text),
                 running: matches!(code, 124 | 137) && !no_window,
                 silent,
                 ok: missing.is_empty() && (!crashed || absent.is_some()) && !svg_missing,
@@ -6901,6 +6940,7 @@ fn launch_gui_as(out: &Path, args: &[&str], secs: u32, extra_env: &[(&str, &str)
         asks: None,
         no_services: None,
         python_error: None,
+        mismatched: Vec::new(),
         running: false,
         silent: false,
         absent: None,
@@ -7707,6 +7747,14 @@ fn classify_launch(code: i32, stdout: &str, stderr: &str) -> Launch {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn librerie_del_pc_di_un_altra_versione() {
+        let l = "(crogiolo:39201): Gtk-WARNING **: 20:05:38.174: /lib/x86_64-linux-gnu/libibus-1.0.so.5: undefined symbol: g_task_set_static_name\n\
+                 (crogiolo:39201): Gtk-WARNING **: 20:05:38.174: Loading IM context type 'ibus' failed\n";
+        assert_eq!(super::mismatched_libraries(&l.repeat(3)), ["/lib/x86_64-linux-gnu/libibus-1.0.so.5 (g_task_set_static_name)"]);
+        assert!(super::mismatched_libraries("a: undefined symbol: x\n").is_empty());
+    }
 
     #[test]
     fn programmi_kde_avviati_in_modo_diretto() {

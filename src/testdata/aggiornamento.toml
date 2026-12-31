@@ -1,0 +1,26 @@
+versione = "99.1"
+
+[novita]
+it = ["Una novità"]
+en = ["Something new"]
+
+[[file]]
+tipo = "deb"
+architettura = "x86_64"
+nome = "crogiolo_99.1_amd64.deb"
+dimensione = 1000
+sha256 = "0000000000000000000000000000000000000000000000000000000000000000"
+
+[[file]]
+tipo = "rpm"
+architettura = "x86_64"
+nome = "crogiolo-99.1-1.x86_64.rpm"
+dimensione = 1000
+sha256 = "0000000000000000000000000000000000000000000000000000000000000000"
+
+[[file]]
+tipo = "appimage"
+architettura = "x86_64"
+nome = "Crogiolo-x86_64.AppImage"
+dimensione = 1000
+sha256 = "0000000000000000000000000000000000000000000000000000000000000000"

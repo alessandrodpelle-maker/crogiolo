@@ -863,6 +863,7 @@ fn cloned(ok: bool, url: &str, dest: &Path) -> Option<PathBuf> {
     if !ok {
         return None;
     }
+    crate::gitversion::remember_tags(dest, url);
     if let Some(c) = crate::runner::capture("git", &["-C", &dest.display().to_string(), "rev-parse", "HEAD"]) {
         let _ = std::fs::write(origin_mark(dest), clone_id(url, c.trim()));
     }

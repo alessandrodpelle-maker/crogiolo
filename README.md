@@ -31,7 +31,7 @@ You know the story. The app you want is on GitHub, but your distro has an old ve
 - 🧼 **Keeps your PC clean**: by default everything happens in a rootless [podman](https://podman.io) container. Building needs no password.
 - 🚀 **Builds AppImages that travel**: libraries, plugins, translations and even glibc can go inside, so an app built on a recent distro can start on older ones.
 - ✅ **Tests before it hands over**: AppImages are started on a clean copy of the distro, and container-built packages are installed on one. If something is missing, you hear it from Crogiolo and not from your users.
-- 🔄 **Keeps apps updated**: it remembers where each program came from and rebuilds it when a new version is out.
+- 🔄 **Keeps apps updated**: it remembers where each program came from and rebuilds it when a new version is out. Crogiolo updates itself too, with one click and only from signed packages.
 - 🩺 **Explains failures**: every log starts with a diagnosis in plain words: what broke, why, and what to do.
 - 🔒 **Respects you**: no telemetry, no account, no servers of ours.
 
@@ -72,8 +72,8 @@ sudo dnf install ./crogiolo-*.x86_64.rpm
 **Any other distro: AppImage**
 
 ```sh
-chmod +x Crogiolo-*-x86_64.AppImage
-./Crogiolo-*-x86_64.AppImage
+chmod +x Crogiolo-x86_64.AppImage
+./Crogiolo-x86_64.AppImage
 ```
 
 One file, nothing to install: it brings its own libraries, glibc included, so it also starts on older distros. The tools for building (podman and the rest) still come from your distro: **Install tools** takes care of them.

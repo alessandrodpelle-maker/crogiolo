@@ -207,6 +207,8 @@ impl Step {
             s.push(' ');
             if crate::longnames::is_script(a) {
                 s.push_str("'(salta i nomi troppo lunghi)'");
+            } else if a == crate::selfupdate::INSTALL {
+                s.push_str("'(ricontrolla il file e lo installa)'");
             } else if a == crate::pkgmgr::INSTALL_KNOWN {
                 s.push_str("'(salta i pacchetti che la distro non ha)'");
             } else if a.contains(crate::pkgmgr::INSTALL_KNOWN) {
@@ -314,12 +316,15 @@ pub enum Job {
     Deps,
     Resolve,
     Remove,
+    /// Aggiornamento di Crogiolo stesso.
+    SelfUpdate,
 }
 
 pub enum Msg {
     Line(String),
     /// Pezzo di riga riscritto con «\r» (barre di avanzamento): solo per la barra, non per il log.
     Partial(String),
+    SelfUpdate(crate::selfupdate::Event),
     StepStart(String),
     Finished {
         job: Job,
@@ -540,6 +545,11 @@ fn run_one(step: &Step, ctx: &Ctx) -> std::io::Result<i32> {
             let mut after_error = false;
             let mut emit_line = |bytes: &[u8]| {
                 let line = String::from_utf8_lossy(bytes).trim_end().to_string();
+                // Il segnale CONT (pausa, limite della CPU) arrivato a contenitore già finito: podman
+                // lo chiama errore, ma non è successo niente.
+                if line.contains("forwarding signal 18 to container") {
+                    return;
+                }
                 if line.contains(": error: ") {
                     after_error = true;
                 } else if line.contains(": warning: ") {
@@ -634,7 +644,7 @@ fn run_one(step: &Step, ctx: &Ctx) -> std::io::Result<i32> {
             && !step.finally;
         if want != stopped {
             if step.root && want {
-                ctx.line("  ⏸ Questo passo (gestore dei pacchetti) non si può sospendere: la pausa parte dal passo successivo.");
+                ctx.line(format!("  {}: la pausa parte dal passo successivo.", crate::joblog::NOT_PAUSABLE));
             }
             // Il limite della CPU ferma e fa ripartire i processi: in pausa non deve svegliarli.
             if let Some(l) = limiter.as_ref().filter(|_| want) {

@@ -1,7 +1,9 @@
 //! Crogiolo — interfaccia GTK3 per compilare e installare programmi da sorgente.
 
+mod actions;
 mod api;
 mod beside;
+mod browser;
 mod builddep;
 mod bundled;
 mod cleanup;
@@ -19,6 +21,7 @@ mod detect;
 mod distro_data;
 mod embedded;
 mod i18n;
+mod gitversion;
 mod glibdata;
 mod index;
 mod installed;
@@ -44,6 +47,7 @@ mod resume;
 mod runner;
 mod runtime;
 mod scripts;
+mod selfupdate;
 mod services;
 mod slim;
 mod source;
@@ -55,7 +59,7 @@ mod updates;
 mod versions;
 mod windows;
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
@@ -279,6 +283,8 @@ struct Ui {
     done_back: gtk::Button,
     history_list: gtk::Box,
     history_note: gtk::Label,
+    /// Aggiornamento di Crogiolo stesso.
+    selfupdate: selfupdate::Widgets,
 }
 
 /// Riga di una fase nel lavoro in corso.
@@ -326,13 +332,20 @@ fn main() -> glib::ExitCode {
             }
         };
     }
+    if let Some(code) = selfupdate::command(&args, NEWS) {
+        return code;
+    }
     config::adopt_old_name();
+    // Su Wayland GTK 3 manda come app_id il nome del programma: con «crogiolo» il desktop non trova
+    // il .desktop e mostra un'icona generica nella barra del titolo.
+    glib::set_prgname(Some(APP_ID));
     let app = gtk::Application::builder().application_id(APP_ID).build();
     app.connect_activate(build_ui);
     cpulimit::wake_leftovers();
     let code = app.run();
     // Finestra chiusa durante un lavoro: nessun processo resta fermo per il limite della CPU.
     cpulimit::release_all();
+    selfupdate::restart_if_updated();
     code
 }
 
@@ -340,6 +353,7 @@ fn build_ui(application: &gtk::Application) {
     // Su X11/XWayland la classe della finestra (WM_CLASS) è la stessa: StartupWMClass nel .desktop.
     // (Va chiamata dopo l'inizializzazione di GTK e prima di creare la finestra.)
     gdk::set_program_class(APP_ID);
+    actions::listen();
     follow_system_color_scheme();
     let window = gtk::ApplicationWindow::builder()
         .application(application)
@@ -347,6 +361,7 @@ fn build_ui(application: &gtk::Application) {
         .icon_name("crogiolo")
         .build();
     fit_to_screen(&window);
+    keep_normal_size(&window);
     ui::install_css(&window);
 
     let root = gtk::Box::new(gtk::Orientation::Horizontal, 0);
@@ -856,6 +871,14 @@ fn build_ui(application: &gtk::Application) {
     notify_chk.set_tooltip_text(Some(tr(
         "Solo se la finestra dell'app non è in primo piano.",
     )));
+    let self_chk = gtk::CheckButton::with_label(tr("Avvisami quando esce una nuova versione di Crogiolo"));
+    self_chk.set_active(selfupdate::auto_check());
+    self_chk.set_no_show_all(true);
+    self_chk.set_visible(selfupdate::enabled());
+    self_chk.set_tooltip_text(Some(tr(
+        "Una volta al giorno, all'avvio, legge la pagina delle versioni su GitHub. Non invia nessun \
+         dato e non installa niente senza il tuo clic.",
+    )));
     let ccache_chk = gtk::CheckButton::with_label(tr(
         "Riusa i file già compilati (ccache): ricompilazioni e aggiornamenti più veloci",
     ));
@@ -1003,7 +1026,7 @@ fn build_ui(application: &gtk::Application) {
         "en" => 2,
         _ => 0,
     }));
-    for c in [&low_prio, &ccache_chk, &optional_chk, &notify_chk] {
+    for c in [&low_prio, &ccache_chk, &optional_chk, &notify_chk, &self_chk] {
         ui::class(c, &["ci-row"]);
     }
     // Un'impostazione con il menù sotto il titolo: le voci sono lunghe.
@@ -1044,6 +1067,7 @@ fn build_ui(application: &gtk::Application) {
         &section("App", &[
             ui::row(tr("Lingua"), tr("Vale dal prossimo avvio"), Some(lang_combo.upcast_ref())).upcast_ref(),
             notify_chk.upcast_ref(),
+            self_chk.upcast_ref(),
         ]),
         false,
         false,
@@ -1128,6 +1152,9 @@ fn build_ui(application: &gtk::Application) {
         }
     });
     ccache_chk.connect_toggled(|c| config::set_bool("ccache", c.is_active()));
+    for c in [&linker_combo, &arch_combo, &base_combo, &lang_combo] {
+        ellipsize(c);
+    }
     linker_combo.connect_changed(|c| {
         detect::set_linker_mode(match c.active() {
             Some(1) => detect::LinkerMode::On,
@@ -1139,6 +1166,7 @@ fn build_ui(application: &gtk::Application) {
     compat_chk.connect_toggled(|c| config::set_bool("compatibilita_massima", c.is_active()));
     low_prio.connect_toggled(|c| cleanup::set_low_priority(c.is_active()));
     notify_chk.connect_toggled(|c| cleanup::set_notify_end(c.is_active()));
+    self_chk.connect_toggled(|c| selfupdate::set_auto_check(c.is_active()));
     lang_combo.connect_changed(|c| {
         cleanup::set_language(match c.active() {
             Some(1) => "it",
@@ -1175,6 +1203,7 @@ fn build_ui(application: &gtk::Application) {
     };
     // Le pagine stanno in un Notebook senza linguette: si scelgono dalla barra laterale.
     // L'ordine è quello delle costanti PAGE_*.
+    let selfupdate = selfupdate::Widgets::new();
     let notebook = gtk::Notebook::new();
     notebook.set_show_tabs(false);
     notebook.set_show_border(false);
@@ -1192,7 +1221,7 @@ fn build_ui(application: &gtk::Application) {
         (&history_page, "Cronologia", "document-open-recent-symbolic", "ci-t-viola"),
         (&clean_page, "Spazio e pulizia", "drive-harddisk-symbolic", "ci-t-arancio"),
         (&set_page, "Impostazioni", "emblem-system-symbolic", "ci-t-grigio"),
-        (&info_page(), "Informazioni", "help-about-symbolic", "ci-t-verde"),
+        (&info_page(&selfupdate.card), "Informazioni", "help-about-symbolic", "ci-t-verde"),
     ]
     .into_iter()
     .enumerate()
@@ -1334,6 +1363,7 @@ fn build_ui(application: &gtk::Application) {
     notice.connect_response(|b, _| b.hide());
 
     let main_box = ui::vbox(0);
+    main_box.pack_start(&selfupdate.bar, false, false, 0);
     main_box.pack_start(&notebook, true, true, 0);
     main_box.pack_start(&notice, false, false, 0);
     main_box.pack_start(&strip, false, false, 0);
@@ -1422,6 +1452,7 @@ fn build_ui(application: &gtk::Application) {
             done_back: done_back.clone(),
             history_list,
             history_note,
+            selfupdate: selfupdate.clone(),
         },
         st: Rc::new(RefCell::new(State {
             dir: None,
@@ -1579,6 +1610,10 @@ fn build_ui(application: &gtk::Application) {
             } else {
                 "Ripresa…"
             }));
+            // Nel file la pausa va con l'orario e la durata.
+            if let Some(jl) = a.st.borrow_mut().job_log.as_mut() {
+                jl.pause(now);
+            }
             a.append_log(if now { "⏸ In pausa." } else { "▶ Ripresa." });
         });
     }
@@ -1622,10 +1657,7 @@ fn build_ui(application: &gtk::Application) {
             let log = a.st.borrow().last_job_log.clone();
             if let Some(p) = log {
                 let uri = gtk::gio::File::for_path(&p).uri();
-                if let Err(e) = gtk::gio::AppInfo::launch_default_for_uri(
-                    &uri,
-                    None::<&gtk::gio::AppLaunchContext>,
-                ) {
+                if let Err(e) = browser::open_uri(&uri) {
                     a.tell(&format!("✘ Non riesco ad aprire il log: {e}"));
                 }
             }
@@ -1663,10 +1695,7 @@ fn build_ui(application: &gtk::Application) {
     history_folder.connect_clicked(|_| {
         let d = joblog::dir();
         let _ = std::fs::create_dir_all(&d);
-        let _ = gtk::gio::AppInfo::launch_default_for_uri(
-            &gtk::gio::File::for_path(&d).uri(),
-            None::<&gtk::gio::AppLaunchContext>,
-        );
+        let _ = browser::open_uri(&gtk::gio::File::for_path(&d).uri());
     });
     {
         let a = app.clone();
@@ -1730,7 +1759,10 @@ fn build_ui(application: &gtk::Application) {
         let a = app.clone();
         glib::idle_add_local_once(move || a.check_updates(false));
     }
-    {}
+    {
+        let a = app.clone();
+        glib::idle_add_local_once(move || a.selfupdate_start());
+    }
     {
         let a = app.clone();
         notebook.connect_switch_page(move |_, _, n| {
@@ -1758,6 +1790,17 @@ fn build_ui(application: &gtk::Application) {
         app.append_log(&p);
     }
 
+    {
+        // Chiudere la finestra chiude l'app: è l'ultima occasione per scriverlo nel log.
+        let a = app.clone();
+        window.connect_delete_event(move |_, _| {
+            if let Some(jl) = a.st.borrow_mut().job_log.as_mut() {
+                jl.actions();
+            }
+            glib::Propagation::Proceed
+        });
+    }
+
     // Trascinamento di file o cartelle sulla finestra
     {
         let a = app.clone();
@@ -1775,6 +1818,7 @@ fn build_ui(application: &gtk::Application) {
                 let path = glib::filename_from_uri(uri)
                     .map(|(p, _)| p.display().to_string())
                     .unwrap_or_else(|_| uri.to_string());
+                actions::record(&format!("Trascinato nella finestra: {path}"));
                 // Fuori dal segnale: può aprirsi una finestra di scelta.
                 let a = a.clone();
                 glib::idle_add_local_once(move || {
@@ -1794,16 +1838,17 @@ fn build_ui(application: &gtk::Application) {
 
 /// Novità mostrate in «Informazioni»: si aggiornano a ogni versione.
 const NEWS: &[&str] = &[
-    "Interfaccia nuova: barra laterale, un passo alla volta e un solo pulsante in evidenza",
-    "Fasi del lavoro in elenco, con la durata di ognuna",
-    "Se qualcosa non riesce, la diagnosi si legge subito nella finestra",
-    "Il programma ora si chiama Crogiolo: impostazioni e cronologia restano",
-    "Invio di un log su GitHub: prima rileggi il testo, poi decidi tu se pubblicarlo",
-    "Compilazioni nel contenitore più protette: il progetto non vede i tuoi file né gli altri pacchetti creati",
+    "Aggiornamento di Crogiolo con un clic, solo con pacchetti firmati; il controllo si può spegnere",
+    "«Invia log»: scegli con quale browser aprire GitHub, oppure copia l'indirizzo",
+    "Nel log ci sono anche le pause e ciò che hai fatto nell'app, passo per passo e senza dati personali",
+    "I progetti presi da git hanno la loro versione vera nel nome del pacchetto",
+    "La finestra si apre più piccola e, dopo averla massimizzata, torna alla misura di prima",
+    "In «Informazioni» e nel log si legge se Crogiolo è installato come .deb, .rpm o AppImage",
+    "AppImage: la scrittura con IBus e Fcitx non dipende più dalle librerie del PC",
 ];
 
 /// Pagina «Informazioni»: versione, novità, licenza e dove segnalare un problema.
-fn info_page() -> gtk::Box {
+fn info_page(updates: &gtk::Box) -> gtk::Box {
     let page = ui::vbox(16);
     let head = ui::hbox(18);
     head.pack_start(&ui::logo(96), false, false, 0);
@@ -1814,12 +1859,18 @@ fn info_page() -> gtk::Box {
     let version = ui::line(&tr_line(&format!("Versione {}", env!("CARGO_PKG_VERSION"))), &["ci-sub"]);
     version.set_selectable(true);
     version.set_can_focus(false);
+    // Chi l'ha installata si chiede al gestore dei pacchetti: solo quando la pagina si apre.
+    version.connect_map(|l| {
+        let t = tr_line(&format!("Versione {}", env!("CARGO_PKG_VERSION")));
+        l.set_text(&format!("{t} · {}", tr(selfupdate::installed_label())));
+    });
     words.pack_start(&version, false, false, 0);
     head.pack_start(&words, true, true, 0);
     page.pack_start(&head, false, false, 0);
+    page.pack_start(updates, false, false, 0);
 
     let news = ui::vbox(6);
-    news.pack_start(&ui::line(tr("Novità"), &["ci-title"]), false, false, 0);
+    news.pack_start(&ui::line(tr("Novità di questa versione"), &["ci-title"]), false, false, 0);
     let card = ui::card();
     for n in NEWS {
         let r = ui::hbox(10);
@@ -1838,7 +1889,7 @@ fn info_page() -> gtk::Box {
         let b = ui::button(label, None);
         b.set_tooltip_text(Some(&url));
         b.connect_clicked(move |_| {
-            let _ = gtk::gio::AppInfo::launch_default_for_uri(&url, None::<&gtk::gio::AppLaunchContext>);
+            let _ = browser::open_page(&url);
         });
         b
     };
@@ -2164,6 +2215,7 @@ impl App {
         if !running {
             self.update_tools_button();
         }
+        self.selfupdate_show();
     }
 
     /// Mostra la schermata di «Compila» adatta a questo momento.
@@ -2173,7 +2225,7 @@ impl App {
             (st.running, st.done, st.dir.is_some(), st.had_job)
         };
         let view = match running {
-            Some(j) if j != Job::Remove => VIEW_LAVORO,
+            Some(j) if !matches!(j, Job::Remove | Job::SelfUpdate) => VIEW_LAVORO,
             _ if done => VIEW_FINE,
             _ if has_dir => VIEW_OPZIONI,
             _ => VIEW_INIZIO,
@@ -2189,7 +2241,8 @@ impl App {
     }
 
     fn update_strip(&self, page: u32) {
-        self.ui.strip.set_visible(page != 0 && self.st.borrow().running.is_some());
+        // L'aggiornamento dell'app ha il suo avviso in alto.
+        self.ui.strip.set_visible(page != 0 && self.st.borrow().running.is_some_and(|j| j != Job::SelfUpdate));
     }
 
     /// Nome e versione del programma nelle testate.
@@ -2661,7 +2714,7 @@ impl App {
                 steps.push(Step::root("Elenco dei file dei pacchetti", setup, None));
                 "Aggiornamento dell'indice delle dipendenze…".into()
             }
-            Job::Prepare | Job::Remove => return,
+            Job::Prepare | Job::Remove | Job::SelfUpdate => return,
         };
 
         {
@@ -2679,7 +2732,7 @@ impl App {
                 Job::Tools => "strumenti",
                 Job::Deps => "dipendenze",
                 Job::Resolve => "indice",
-                Job::Prepare | Job::Remove => "altro",
+                Job::Prepare | Job::Remove | Job::SelfUpdate => "altro",
             };
             let mut extra = vec![
                 ("Lavoro".to_string(), tr_line(&label)),
@@ -2811,6 +2864,7 @@ impl App {
     fn handle(&self, m: Msg) {
         match m {
             Msg::Line(l) => self.handle_lines(vec![l]),
+            Msg::SelfUpdate(e) => self.selfupdate_event(e),
             Msg::Partial(l) => {
                 self.st.borrow_mut().tracker.partial(&l);
             }
@@ -2981,6 +3035,8 @@ impl App {
                 if let Some(jl) = jl {
                     let cancelled = self.st.borrow().cancel.load(Ordering::SeqCst);
                     let saved = jl.finish(ok, cancelled);
+                    // Il lavoro dopo deve sapere com'è andato questo.
+                    actions::record(&format!("Lavoro finito: {}", if cancelled { "annullato" } else if ok { "riuscito" } else { "non riuscito" }));
                     give_back_memory();
                     self.st.borrow_mut().last_job_log = saved;
                     self.refresh_history();
@@ -3153,10 +3209,7 @@ impl App {
                 let p = e.path.clone();
                 let a = self.clone();
                 open.connect_clicked(move |_| {
-                    if let Err(err) = gtk::gio::AppInfo::launch_default_for_uri(
-                        &gtk::gio::File::for_path(&p).uri(),
-                        None::<&gtk::gio::AppLaunchContext>,
-                    ) {
+                    if let Err(err) = browser::open_uri(&gtk::gio::File::for_path(&p).uri()) {
                         a.tell(&format!("✘ Non riesco ad aprire il log: {err}"));
                     }
                 });
@@ -3649,6 +3702,7 @@ impl App {
 
     /// Ridisegna l'elenco della coda (nascosto se vuoto).
     fn refresh_queue(&self) {
+        self.selfupdate_show();
         for c in self.ui.queue_list.children() {
             self.ui.queue_list.remove(&c);
         }
@@ -3901,7 +3955,7 @@ impl App {
         };
         let uri = gtk::gio::File::for_path(&dir).uri();
         if let Err(e) =
-            gtk::gio::AppInfo::launch_default_for_uri(&uri, None::<&gtk::gio::AppLaunchContext>)
+            browser::open_uri(&uri)
         {
             self.tell(&format!("✘ Non riesco ad aprire la cartella: {e}"));
         }
@@ -4235,9 +4289,10 @@ impl App {
             }
         ));
         text.push_str(&format!(
-            "App: Crogiolo {}
+            "App: Crogiolo {} ({})
 ",
-            env!("CARGO_PKG_VERSION")
+            env!("CARGO_PKG_VERSION"),
+            selfupdate::installed_label()
         ));
         text.push_str(&joblog::machine());
         text.push_str(&format!(
@@ -4458,6 +4513,9 @@ impl App {
                 app.st.borrow_mut().ticking = false;
                 return glib::ControlFlow::Break;
             }
+            if let Some(jl) = app.st.borrow_mut().job_log.as_mut() {
+                jl.actions();
+            }
             let paused = app.st.borrow().paused.load(Ordering::SeqCst);
             if !paused {
                 app.st.borrow_mut().tracker.tick(dt);
@@ -4568,7 +4626,7 @@ impl App {
 
 /// Dimensione iniziale adatta allo schermo: comoda su 1280x768 e su schermi più grandi.
 fn fit_to_screen(window: &gtk::ApplicationWindow) {
-    let (mut w, mut h) = (960, 720);
+    let (mut w, mut h) = (900, 600);
     if let Some(display) = gdk::Display::default()
         && let Some(mon) = display.primary_monitor().or_else(|| display.monitor(0))
     {
@@ -4581,6 +4639,113 @@ fn fit_to_screen(window: &gtk::ApplicationWindow) {
     window.set_size_request(720, 480);
 }
 
+/// Misura della finestra seguita nel tempo, per tornare a quella di prima dopo «massimizza».
+#[derive(Clone, Copy, Default, Debug, PartialEq)]
+struct SizeTrack {
+    normal: (i32, i32),
+    full: (i32, i32),
+    was_full: bool,
+}
+
+impl SizeTrack {
+    /// La finestra si è fermata su una misura. Risponde con quella da rimettere, se non è più
+    /// massimizzata ma il gestore delle finestre l'ha lasciata grande come prima.
+    fn settled(&mut self, size: (i32, i32), maximized: bool) -> Option<(i32, i32)> {
+        if maximized {
+            self.full = size;
+            self.was_full = true;
+            return None;
+        }
+        let as_big = |s: (i32, i32)| s.0 * 10 >= self.full.0 * 9 && s.1 * 10 >= self.full.1 * 9;
+        let stuck = self.was_full && self.full.0 > 0 && self.normal.0 > 0 && as_big(size) && !as_big(self.normal);
+        self.was_full = false;
+        if stuck {
+            return Some(self.normal);
+        }
+        self.normal = size;
+        None
+    }
+}
+
+/// Alcuni gestori di finestre a volte non rimettono la misura di prima quando si toglie
+/// «massimizza»: ce la ricordiamo noi e, solo in quel caso, la richiediamo.
+fn keep_normal_size(window: &gtk::ApplicationWindow) {
+    let track = Rc::new(Cell::new(SizeTrack::default()));
+    let waiting: Rc<Cell<bool>> = Rc::default();
+    let last: Rc<Cell<(i32, i32)>> = Rc::default();
+    let check = {
+        let window = window.downgrade();
+        move || {
+            if waiting.replace(true) {
+                return;
+            }
+            let (window, waiting, track, last) = (window.clone(), waiting.clone(), track.clone(), last.clone());
+            // Misura e stato arrivano in due avvisi separati: si guarda quando sono fermi.
+            glib::timeout_add_local(std::time::Duration::from_millis(250), move || {
+                let Some((window, state)) = window.upgrade().and_then(|w| Some((w.clone(), w.window()?.state()))) else {
+                    waiting.set(false);
+                    return glib::ControlFlow::Break;
+                };
+                let size = window.size();
+                if last.replace(size) != size {
+                    return glib::ControlFlow::Continue;
+                }
+                waiting.set(false);
+                use gdk::WindowState as S;
+                let maximized = state.contains(S::MAXIMIZED);
+                // Una finestra massimizzata risulta anche affiancata (TILED) a tutti i bordi.
+                if state.intersects(S::ICONIFIED | S::WITHDRAWN | S::FULLSCREEN) || (!maximized && state.contains(S::TILED)) {
+                    return glib::ControlFlow::Break;
+                }
+                let mut t = track.get();
+                let before = t.was_full;
+                let back = t.settled(size, maximized);
+                track.set(t);
+                if let Some((w, h)) = back {
+                    window.resize(w, h);
+                    actions::record(&format!("Finestra non più massimizzata ma rimasta a {}×{}: rimessa a {w}×{h}", size.0, size.1));
+                } else if maximized && !before {
+                    actions::record(&format!("Finestra massimizzata: {}×{}", size.0, size.1));
+                } else if before && !maximized {
+                    actions::record(&format!("Finestra non più massimizzata: {}×{}", size.0, size.1));
+                }
+                glib::ControlFlow::Break
+            });
+        }
+    };
+    let again = check.clone();
+    window.connect_window_state_event(move |_, _| {
+        again();
+        glib::Propagation::Proceed
+    });
+    window.connect_configure_event(move |_, _| {
+        check();
+        false
+    });
+}
+
+#[cfg(test)]
+mod size_tests {
+    use super::SizeTrack;
+
+    #[test]
+    fn dopo_massimizza_torna_la_misura_di_prima() {
+        let mut t = SizeTrack::default();
+        assert_eq!(t.settled((900, 600), false), None);
+        assert_eq!(t.settled((1366, 731), true), None);
+        // Il gestore la rimette a posto da solo: non si tocca.
+        assert_eq!(t.settled((900, 600), false), None);
+        // La lascia grande: si chiede la misura di prima, una volta sola.
+        t.settled((1366, 731), true);
+        assert_eq!(t.settled((1366, 694), false), Some((900, 600)));
+        assert_eq!(t.settled((1366, 694), false), None);
+        // Metà schermo scelta da chi usa l'app: resta.
+        let mut t = SizeTrack { normal: (900, 600), full: (1366, 731), was_full: true };
+        assert_eq!(t.settled((683, 731), false), None);
+        assert_eq!(t.normal, (683, 731));
+    }
+}
+
 /// Segue la preferenza chiaro/scuro del desktop (portale XDG: GNOME, KDE, Cinnamon, Xfce…).
 /// Senza portale resta valido il tema GTK scelto nel sistema.
 fn follow_system_color_scheme() {
@@ -4588,7 +4753,10 @@ fn follow_system_color_scheme() {
     fn apply(v: &glib::Variant) {
         // Il valore può arrivare annidato in più variant: li apriamo tutti.
         let mut v = v.clone();
-        while let Some(inner) = v.as_variant() {
+        // `as_variant` su un valore di un altro tipo scrive un avviso nel terminale.
+        while v.is_type(glib::VariantTy::VARIANT)
+            && let Some(inner) = v.as_variant()
+        {
             v = inner;
         }
         if let (Some(scheme), Some(settings)) = (v.get::<u32>(), gtk::Settings::default()) {
@@ -5990,7 +6158,7 @@ fn job_phases(job: Job, package: bool) -> &'static [progress::Phase] {
     use progress::Phase::*;
     match job {
         Job::Prepare => &[Prepare],
-        Job::Tools | Job::Deps | Job::Resolve | Job::Remove => &[Deps],
+        Job::Tools | Job::Deps | Job::Resolve | Job::Remove | Job::SelfUpdate => &[Deps],
         Job::Install => &[Package],
         Job::Build | Job::BuildInstall if !package => &[Deps, Configure, Build],
         Job::Build | Job::BuildInstall => &[Deps, Configure, Build, Package],
@@ -6336,7 +6504,7 @@ fn auto_build(dir: &std::path::Path, sys: BuildSystem, ctx: &Ctx, resume: bool) 
             .rposition(|s| s.title.starts_with("Configurazione"))
             .map_or(0, |i| i + 1);
         let started = std::time::SystemTime::now();
-        let mut compiling = std::time::Instant::now();
+        let mut compiling = estimate::Stopwatch::start(ctx.paused.clone());
         let ok = if optional_pending && n_conf > 0 && n_conf < steps.len() {
             if run_steps(&steps[..n_conf], ctx) {
                 // Solo dopo una configurazione riuscita: se la prima si ferma su altro (Blender con
@@ -6349,7 +6517,7 @@ fn auto_build(dir: &std::path::Path, sys: BuildSystem, ctx: &Ctx, resume: bool) 
                     }
                     continue;
                 }
-                compiling = std::time::Instant::now();
+                compiling = estimate::Stopwatch::start(ctx.paused.clone());
                 run_steps(&steps[n_conf..], ctx)
             } else {
                 false
@@ -6360,7 +6528,7 @@ fn auto_build(dir: &std::path::Path, sys: BuildSystem, ctx: &Ctx, resume: bool) 
         if ok {
             // Un giro ripreso a metà non dice quanto ci mette questo PC.
             if let Some(w) = work.filter(|_| !partial) {
-                estimate::learn(w, compiling.elapsed().as_secs_f64(), detect::jobs_count());
+                estimate::learn(w, compiling.seconds(), detect::jobs_count());
             }
             return true;
         }
@@ -7860,7 +8028,8 @@ fn fake_git(dir: &std::path::Path, ctx: &Ctx) -> bool {
         return false;
     }
     let (_, version) = detect::guess_name_version(dir, detect::detect(dir));
-    let version = if version.is_empty() { "0.0.0".to_string() } else { version };
+    // Git non accetta «~» nel nome di un tag.
+    let version = if version.is_empty() { "0.0.0".to_string() } else { version.replace('~', "-") };
     let git = dir.join(FAKE_GIT);
     let script = r#"set -e
 cd "$1"; rm -rf "$2"
@@ -9180,6 +9349,15 @@ fn fix_launch(
     }
     meta.runtime.extend(pkgs);
     true
+}
+
+/// Una voce lunga di un menù a tendina si accorcia con i puntini invece di allargare la finestra.
+fn ellipsize(c: &gtk::ComboBoxText) {
+    for r in c.cells() {
+        if let Some(t) = r.downcast_ref::<gtk::CellRendererText>() {
+            t.set_ellipsize(gtk::pango::EllipsizeMode::End);
+        }
+    }
 }
 
 /// La rotella del mouse sopra un menù a tendina, un numero o una scelta di cartella non deve

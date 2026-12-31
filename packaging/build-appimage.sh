@@ -10,6 +10,9 @@
 # e se mancano l'app li deve installare. Si tolgono anche i file del progetto che il programma
 # nomina nel codice ma che cerca nei progetti da compilare, non accanto a sé.
 #
+# Per pubblicarla si chiama Crogiolo-x86_64.AppImage, senza versione: aggiornandosi il file tiene il
+# suo nome (vedi packaging/firma-aggiornamento.sh).
+#
 # Serve mksquashfs: sudo apt install squashfs-tools. Il file si riscrive sul posto.
 set -e
 

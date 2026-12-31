@@ -164,9 +164,7 @@ pub fn svg_loaders(linked: &[PathBuf], ctx: &Ctx) -> Vec<PathBuf> {
         return vec![];
     }
     let find = || -> Vec<PathBuf> {
-        let mut bases = vec![PathBuf::from("/usr/lib64"), PathBuf::from("/usr/lib")];
-        bases.extend(std::fs::read_dir("/usr/lib").into_iter().flatten().flatten().map(|e| e.path()).filter(|p| p.to_string_lossy().ends_with("-linux-gnu")));
-        bases
+        library_dirs()
             .into_iter()
             .map(|b| b.join("gdk-pixbuf-2.0/2.10.0/loaders"))
             .filter(|d| std::fs::read_dir(d).is_ok_and(|r| r.flatten().any(|e| e.file_name().to_string_lossy().contains("svg"))))
@@ -182,6 +180,52 @@ pub fn svg_loaders(linked: &[PathBuf], ctx: &Ctx) -> Vec<PathBuf> {
         }
     }
     dirs
+}
+
+/// Le cartelle delle librerie della distro.
+fn library_dirs() -> Vec<PathBuf> {
+    let mut bases = vec![PathBuf::from("/usr/lib64"), PathBuf::from("/usr/lib")];
+    bases.extend(std::fs::read_dir("/usr/lib").into_iter().flatten().flatten().map(|e| e.path()).filter(|p| p.to_string_lossy().ends_with("-linux-gnu")));
+    bases
+}
+
+/// Moduli di GTK per scrivere con IBus e Fcitx (cinese, giapponese, coreano…): versione di GTK,
+/// cartella, pacchetti con i nomi delle varie distro.
+const INPUT_MODULES: &[(&str, &str, &[&str])] = &[
+    ("libgtk-x11-2", "gtk-2.0/2.10.0/immodules", &["ibus-gtk", "ibus-gtk2", "fcitx5-frontend-gtk2", "fcitx5-gtk2"]),
+    ("libgtk-3", "gtk-3.0/3.0.0/immodules", &["ibus-gtk3", "fcitx5-frontend-gtk3", "fcitx5-gtk3"]),
+    ("libgtk-4", "gtk-4.0/4.0.0/immodules", &["ibus-gtk4", "fcitx5-frontend-gtk4", "fcitx5-gtk4"]),
+];
+
+/// Cartelle dei moduli di scrittura della versione di GTK usata dal programma. GTK apre quelli del
+/// PC, che usano la libibus del PC con la GLib dell'AppImage: se il PC è più recente non si caricano
+/// («undefined symbol: g_task_set_static_name»), e su altre distro stanno in un'altra cartella.
+/// Con quelli della stessa distro della GTK inclusa funzionano ovunque: con IBus e Fcitx parlano
+/// attraverso D-Bus, che non dipende dalla versione.
+pub fn input_modules(linked: &[PathBuf], ctx: &Ctx) -> Vec<PathBuf> {
+    let mut out = Vec::new();
+    for (lib, dir, pkgs) in INPUT_MODULES {
+        if !links(linked, lib) {
+            continue;
+        }
+        if crate::container::inside() {
+            let pm = crate::pkgmgr::current();
+            let names: Vec<String> = pkgs.iter().map(|p| p.to_string()).collect();
+            let missing = pm.missing(&pm.available(&names));
+            if !missing.is_empty() {
+                crate::install_missing(missing, "Installazione dei moduli di scrittura (IBus, Fcitx)", ctx);
+            }
+        }
+        out.extend(library_dirs().into_iter().map(|b| b.join(dir)).filter(|d| {
+            std::fs::read_dir(d).is_ok_and(|r| {
+                r.flatten().any(|e| {
+                    let n = e.file_name().to_string_lossy().to_string();
+                    n.contains("ibus") || n.contains("fcitx")
+                })
+            })
+        }));
+    }
+    out
 }
 
 /// Raccolte di icone riconoscibili dal prefisso dei nomi, usate da intere famiglie di programmi.

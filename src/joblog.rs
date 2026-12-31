@@ -9,7 +9,7 @@
 
 use std::io::{Read, Seek, Write};
 use std::path::{Path, PathBuf};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 /// Massimo di file nella cronologia: oltre, si tolgono i più vecchi.
 const MAX_LOGS: usize = 200;
@@ -87,7 +87,9 @@ pub struct JobLog {
     path: PathBuf,
     file: std::io::BufWriter<std::fs::File>,
     started: Instant,
-    step_started: Option<Instant>,
+    /// Quando è cominciato il passo, sull'orologio di [`JobLog::active`].
+    step_started: Option<Duration>,
+    pauses: Pauses,
     header: String,
     project: Option<PathBuf>,
     /// Impostazioni cambiate a lavoro in corso, con l'orario.
@@ -95,6 +97,21 @@ pub struct JobLog {
     /// Primo errore di scrittura: senza, un log monco sembrerebbe completo.
     write_error: Option<String>,
 }
+
+/// Le pause chieste dall'utente: il loro tempo non è lavoro.
+#[derive(Default)]
+struct Pauses {
+    count: usize,
+    /// Tempo delle pause finite.
+    total: Duration,
+    /// Orario in cui è stata premuta «Pausa», finché non si riprende.
+    asked: Option<String>,
+    /// Da quando il lavoro è fermo davvero: un passo da root finisce prima di fermarsi.
+    since: Option<Instant>,
+}
+
+/// Inizio della riga che `runner` scrive quando il passo in corso non si può sospendere.
+pub const NOT_PAUSABLE: &str = "⏸ Questo passo (gestore dei pacchetti) non si può sospendere";
 
 /// Inizio della riga che `main` scrive quando il limite della CPU cambia durante il lavoro.
 pub const CPU_CHANGED: &str = "Limite della CPU aggiornato: ";
@@ -156,16 +173,75 @@ impl JobLog {
             safe(job)
         ));
         let file = create(&path)?;
-        Some(JobLog {
+        let mut log = JobLog {
             path,
             file: std::io::BufWriter::new(file),
             started: Instant::now(),
             step_started: None,
+            pauses: Pauses::default(),
             header,
             project,
             changes: Vec::new(),
             write_error: None,
-        })
+        };
+        // Subito nel file: se l'app si chiude a metà, restano.
+        log.write(&crate::actions::job_started());
+        Some(log)
+    }
+
+    /// Righe già pronte, scritte subito sul disco senza dati personali.
+    fn write(&mut self, lines: &[String]) {
+        for l in lines {
+            if let Err(e) = writeln!(self.file, "{}", crate::privacy::anonymize(l)) {
+                self.write_error.get_or_insert(e.to_string());
+            }
+        }
+        if let Err(e) = self.file.flush() {
+            self.write_error.get_or_insert(e.to_string());
+        }
+    }
+
+    /// Scrive ciò che ha fatto chi usa l'app dall'ultima volta.
+    pub fn actions(&mut self) {
+        let new = crate::actions::pending();
+        if !new.is_empty() {
+            self.write(&new);
+        }
+    }
+
+    /// Tempo di lavoro finora, senza le pause.
+    fn active(&self) -> Duration {
+        let paused = self.pauses.total + self.pauses.since.map_or(Duration::ZERO, |s| s.elapsed());
+        self.started.elapsed().saturating_sub(paused)
+    }
+
+    /// L'utente ha premuto «Pausa» o «Riprendi». Le righe hanno l'orario nel testo: dentro un
+    /// passo quello davanti non si conserva.
+    pub fn pause(&mut self, on: bool) {
+        if on == self.pauses.asked.is_some() {
+            return;
+        }
+        let time = now("%H:%M:%S");
+        if on {
+            self.pauses.count += 1;
+            self.pauses.since = Some(Instant::now());
+            self.lines(&[format!("⏸ In pausa dalle {time}")]);
+            self.pauses.asked = Some(time);
+        } else {
+            let still = self.end_pause();
+            self.lines(&[format!("⏵ Ripresa alle {time}, dopo {still} di pausa")]);
+        }
+    }
+
+    /// Chiude la pausa in corso, la mette tra i cambi in cima e dice quanto è durata.
+    fn end_pause(&mut self) -> String {
+        let still = self.pauses.since.take().map_or(Duration::ZERO, |s| s.elapsed());
+        self.pauses.total += still;
+        let still = human_secs(still.as_secs());
+        if let Some(t) = self.pauses.asked.take() {
+            self.changes.push(format!("[{t}] in pausa per {still}"));
+        }
+        still
     }
 
     /// Righe del lavoro: i passi (▶ ✔ ✘) prendono l'orario e, alla fine, la durata.
@@ -175,15 +251,22 @@ impl JobLog {
             if let Some(c) = t.strip_prefix(CPU_CHANGED) {
                 self.changes.push(format!("[{}] limite della CPU: {}", now("%H:%M:%S"), c.trim_end_matches(", da subito.")));
             }
+            if t.starts_with(NOT_PAUSABLE) && self.pauses.asked.is_some() {
+                self.pauses.since = None;
+            }
             let line = if t.starts_with('▶') {
-                self.step_started = Some(Instant::now());
+                self.step_started = Some(self.active());
                 format!("[{}] {l}", now("%H:%M:%S"))
-            } else if t.starts_with('✔') || t.starts_with('✘') {
+            } else if ends_step(l) {
                 let dur = self
                     .step_started
                     .take()
-                    .map(|s| format!(" ({})", human_secs(s.elapsed().as_secs())))
+                    .map(|s| format!(" ({})", human_secs(self.active().saturating_sub(s).as_secs())))
                     .unwrap_or_default();
+                // Finito il passo che non si poteva sospendere, la pausa comincia davvero.
+                if self.pauses.asked.is_some() && self.pauses.since.is_none() {
+                    self.pauses.since = Some(Instant::now());
+                }
                 format!("[{}] {l}{dur}", now("%H:%M:%S"))
             } else {
                 l.clone()
@@ -206,6 +289,8 @@ impl JobLog {
     /// Chiude il lavoro: scrive la diagnosi in cima e gli estratti in fondo, e rinomina il
     /// file con l'esito. Ritorna il percorso finale.
     pub fn finish(mut self, ok: bool, cancelled: bool) -> Option<PathBuf> {
+        self.actions();
+        crate::actions::job_ended();
         if let Err(e) = self.file.flush() {
             self.write_error.get_or_insert(e.to_string());
         }
@@ -218,7 +303,13 @@ impl JobLog {
         }
         let lines: Vec<String> = String::from_utf8_lossy(&body).lines().map(String::from).collect();
         drop(body);
-        let mut head = diagnosis(&lines, ok, cancelled, self.started.elapsed().as_secs());
+        self.end_pause();
+        let (actions, lines) = crate::actions::take_out(lines);
+        let mut head = diagnosis(&lines, ok, cancelled, self.active().as_secs());
+        head.push_str(&match self.pauses.count {
+            0 => "Pause: nessuna\n".to_string(),
+            n => format!("Pause: {n}, in tutto {} (non contate nella durata e nei tempi dei passi)\n", human_secs(self.pauses.total.as_secs())),
+        });
         head.push_str(&totals(&lines));
         head.push_str(&step_times(&lines));
         if let Some(e) = &self.write_error {
@@ -228,6 +319,7 @@ impl JobLog {
         }
         head.push('\n');
         head.push_str(&with_changes(&self.header, &self.changes));
+        head.push_str(&crate::actions::section(&actions));
         let tail = match &self.project {
             Some(p) if !ok && !cancelled => tool_logs(p),
             _ => String::new(),
@@ -287,6 +379,13 @@ fn totals(lines: &[String]) -> String {
         t.push_str(&format!("Spazio usato: {s}\n"));
     }
     t
+}
+
+/// La riga chiude un passo («✔ …»). Quelle rientrate («  ✔ Si avvia») sono controlli fatti durante il
+/// passo: se prendessero loro la durata, il resto del passo non si conterebbe.
+fn ends_step(l: &str) -> bool {
+    let l = l.strip_prefix('│').map_or(l, |r| r.strip_prefix(' ').unwrap_or(r));
+    l.starts_with(['✔', '✘'])
 }
 
 /// Elenco dei passi con la loro durata, per capire subito dove si perde tempo.
@@ -740,6 +839,8 @@ fn fixes_tried(lines: &[String]) -> Vec<String> {
             || t.contains("installo e riprovo")
             || t.starts_with("▶ Funzioni facoltative")
             || t.starts_with("▶ Rifaccio")
+            // Ogni nuovo tentativo dice che cosa cambia e finisce così.
+            || t.starts_with('▶') && t.contains("riprovo")
             || t.starts_with("Li installo:")
             || t.starts_with("Modulo QML non incluso")
             || t.starts_with("Manca all'avvio:")
@@ -826,8 +927,9 @@ pub fn environment(extra: &[(String, String)]) -> String {
     let mut t = String::new();
     t.push_str(&format!("{}\nAMBIENTE\n{}\n", "=".repeat(70), "=".repeat(70)));
     t.push_str(&format!(
-        "App: Crogiolo {}\n",
-        env!("CARGO_PKG_VERSION")
+        "App: Crogiolo {} ({})\n",
+        env!("CARGO_PKG_VERSION"),
+        crate::selfupdate::installed_label()
     ));
     t.push_str(&machine());
     t.push_str(&format!(
@@ -1171,6 +1273,7 @@ mod tests {
             path,
             started: Instant::now(),
             step_started: None,
+            pauses: Pauses::default(),
             header,
             project: None,
             changes: Vec::new(),
@@ -1183,6 +1286,66 @@ mod tests {
         println!("{text}");
         let top = text.split("FASI, IN ORDINE").next().unwrap();
         assert!(top.contains("] limite della CPU: 4 core su 4, ognuno al massimo al 80%\n"), "{text}");
+    }
+
+    #[test]
+    fn pause_nel_log() {
+        let path = std::env::temp_dir().join(format!("ci-pause-{}.in-corso.txt", std::process::id()));
+        let mut j = JobLog {
+            file: std::io::BufWriter::new(create(&path).unwrap()),
+            path,
+            started: Instant::now(),
+            step_started: None,
+            pauses: Pauses::default(),
+            header: "App: x\nImpostazioni: CPU max 90%\n".into(),
+            project: None,
+            changes: Vec::new(),
+            write_error: None,
+        };
+        let wait = |ms| std::thread::sleep(Duration::from_millis(ms));
+        // Dentro un comando: il tempo fermo non è del passo.
+        j.lines(&["▶ Compilazione (make)".into(), "  $ make".into(), "gcc a.c".into()]);
+        j.pause(true);
+        j.pause(true);
+        wait(1200);
+        j.pause(false);
+        j.lines(&["gcc b.c".into(), "✔ Compilazione (make)".into()]);
+        // Un passo da root va avanti: la pausa comincia quando finisce.
+        j.lines(&["▶ Installazione".into(), "  $ apt-get install".into()]);
+        j.pause(true);
+        j.lines(&[format!("  {NOT_PAUSABLE}: la pausa parte dal passo successivo.")]);
+        wait(1200);
+        j.lines(&["✔ Installazione".into()]);
+        wait(1200);
+        // Annullato mentre è fermo.
+        let done = j.finish(false, true).unwrap();
+        let text = std::fs::read_to_string(&done).unwrap();
+        let _ = std::fs::remove_file(done);
+        println!("{text}");
+        assert!(text.contains("(durata 1 s)\n") && text.contains("Pause: 2, in tutto 2 s (non contate"), "{text}");
+        assert!(text.contains("0 s  ✔ Compilazione (make)") && text.contains("1 s  ✔ Installazione"), "{text}");
+        assert_eq!(text.matches("] in pausa per 1 s\n").count(), 2, "{text}");
+        let steps = text.split("FASI, IN ORDINE").nth(1).unwrap().split("DETTAGLI").next().unwrap();
+        assert!(steps.contains("⏸ In pausa dalle ") && steps.contains("⏵ Ripresa alle ") && steps.contains(", dopo 1 s di pausa"), "{text}");
+        let en = crate::i18n::log_text_en(&text);
+        for s in ["Pauses: 2, 2 s in all (not counted", "] paused for 1 s", "⏸ Paused at ", "⏵ Resumed at ", ", after 1 s of pause"] {
+            assert!(en.contains(s), "{s}\n{en}");
+        }
+    }
+
+    #[test]
+    fn nuovi_tentativi_nella_diagnosi() {
+        let l: Vec<String> = [
+            "[19:55:40] │ ✘ Compilazione (make) — terminato con codice 2 (2 s)",
+            "[19:55:42] │ ▶ Il codice è scritto per compilatori più vecchi: riprovo con le opzioni di compatibilità (-std=gnu17 -fcommon), come fanno le distro.",
+            "[19:56:25] │ ✔ Compilazione (make) (3 s)",
+        ]
+        .map(String::from)
+        .into();
+        for ok in [true, false] {
+            let d = super::diagnosis(&l, ok, false, 3);
+            assert!(d.contains("\n  - Il codice è scritto per compilatori più vecchi: riprovo con le opzioni di compatibilità (-std=gnu17 -fcommon)"), "{d}");
+        }
     }
 
     #[test]
@@ -1277,6 +1440,16 @@ mod tests {
     }
 
     #[test]
+    fn chiudono_il_passo_solo_le_righe_non_rientrate() {
+        for l in ["✔ make", "✘ make — terminato con codice 2", "│ ✔ Prova dell'AppImage creata"] {
+            assert!(super::ends_step(l), "{l}");
+        }
+        for l in ["  ✔ Si avvia", "│   ✔ Tutte le librerie ci sono, dentro l'AppImage", "make: ✔", "│ ▶ make"] {
+            assert!(!super::ends_step(l), "{l}");
+        }
+    }
+
+    #[test]
     fn diagnosi_di_un_errore() {
         let log: Vec<String> = [
             "[18:05:00] ▶ Compilazione (make)",
@@ -1318,6 +1491,7 @@ mod tests {
             path,
             started: Instant::now(),
             step_started: None,
+            pauses: Pauses::default(),
             header: String::new(),
             project: None,
             changes: Vec::new(),

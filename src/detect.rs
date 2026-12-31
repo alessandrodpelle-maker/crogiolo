@@ -1622,18 +1622,18 @@ pub fn guess_name_version(dir: &Path, sys: BuildSystem) -> (String, String) {
     {
         name = desktop_program(dir, &n).unwrap_or(n);
     }
+    // Il numero nel nome della cartella è quello di chi l'ha chiamata così.
+    let named = version.is_some() && sys != BuildSystem::Cargo;
     if version.is_none() {
         version = declared_version(dir);
     }
-    if version.is_none()
+    if !named
         && dir.join(".git").exists()
-        && let Ok(out) = std::process::Command::new("git")
-            .args(["describe", "--tags", "--always"])
-            .current_dir(dir)
-            .output()
+        && let Some(v) = crate::gitversion::version(dir, version.as_deref())
     {
-        version = git_version(String::from_utf8_lossy(&out.stdout).trim());
+        version = Some(v);
     }
+    let version = version.map(|v| crate::gitversion::prerelease(&v));
     (
         sanitize_pkgname(&name),
         sanitize_version(&version.unwrap_or_else(|| "1.0".into())),
@@ -1642,7 +1642,7 @@ pub fn guess_name_version(dir: &Path, sys: BuildSystem) -> (String, String) {
 
 /// Versione da «git describe»: «v1.2-3-gabc» → «1.2+3+gabc»; i tag possono avere un nome davanti
 /// («release-5.8.0», «krita/6.0.5»); senza tag resta l'identificativo del commit.
-fn git_version(d: &str) -> Option<String> {
+pub(crate) fn git_version(d: &str) -> Option<String> {
     let commit = d.len() >= 7 && d.chars().all(|c| c.is_ascii_hexdigit());
     // «final-4_4_1», «REL_18_1»: i numeri separati da «_».
     let under = d.find(|c: char| c.is_ascii_digit()).and_then(|i| {
@@ -1905,7 +1905,7 @@ fn declared_version(dir: &Path) -> Option<String> {
             && let Some(i) = t.find("AC_INIT(")
         {
             let args: Vec<&str> = t[i + 8..].split(',').take(2).collect();
-            if let Some(v) = args.get(1).and_then(|a| plausible(a.trim())) {
+            if let Some(v) = args.get(1).and_then(|a| plausible(a.trim())).or_else(|| crate::gitversion::autoconf(&t)) {
                 return Some(v);
             }
         }
@@ -1924,7 +1924,17 @@ fn declared_version(dir: &Path) -> Option<String> {
             }
         }
     }
-    None
+    // Makefile, qmake, setup.py e il file «VERSION», che molti progetti leggono mentre si compilano.
+    let dotted = |v: &String| v.contains('.');
+    let pro = std::fs::read_dir(dir).into_iter().flatten().flatten().map(|e| e.file_name().to_string_lossy().to_string()).find(|n| n.ends_with(".pro"));
+    for (f, key) in [("GNUmakefile", "VERSION"), ("Makefile", "VERSION"), ("makefile", "VERSION"), (pro.as_deref().unwrap_or("-"), "VERSION"), ("setup.py", "version")] {
+        if let Some(t) = read(f)
+            && let Some(v) = t.lines().find_map(|l| after(&l.replacen(":=", "=", 1).replacen("?=", "=", 1), key)).filter(dotted)
+        {
+            return Some(v);
+        }
+    }
+    ["VERSION", "VERSION.txt", "version.txt", ".version"].iter().find_map(|f| plausible(read(f)?.lines().next()?.trim_start_matches('v')).filter(dotted))
 }
 
 fn split_name_version(folder: &str) -> (String, Option<String>) {

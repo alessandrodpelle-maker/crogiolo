@@ -255,6 +255,7 @@ fn css(dark: bool) -> String {
          .ci-page progressbar progress {{ min-height: 8px; border: none; border-radius: 4px; background-image: none; background-color: @ci_main; }}\n\
          .ci-page progressbar.ci-thin trough, .ci-page progressbar.ci-thin progress {{ min-height: 5px; }}\n\
          .ci-strip {{ background-color: @ci_card; border-top: 1px solid @ci_line; padding: 7px 16px; }}\n\
+         .ci-update {{ background-color: {update}; border-bottom: 1px solid @ci_line; padding: 8px 16px; }}\n\
          .ci-side {{ background-color: @ci_side; border-right: 1px solid @ci_line; }}\n\
          .ci-nav {{ background-image: none; background-color: transparent; border: none; box-shadow: none; text-shadow: none; padding: 7px 9px; border-radius: 9px; }}\n\
          .ci-nav:hover {{ background-color: alpha(@theme_fg_color, 0.07); }}\n\
@@ -276,6 +277,7 @@ fn css(dark: bool) -> String {
         card = pick("@theme_base_color", "mix(@theme_bg_color, #ffffff, 0.06)"),
         side = pick("mix(@theme_bg_color, #17605f, 0.07)", "mix(@theme_bg_color, #000000, 0.2)"),
         nav = pick("@theme_base_color", "mix(@theme_bg_color, #ffffff, 0.12)"),
+        update = pick("mix(@theme_bg_color, #1c7a78, 0.14)", "mix(@theme_bg_color, #1c7a78, 0.35)"),
         drop = pick("0.07", "0.14"),
         soft = pick("#d9e6fa", "#28466f"),
         soft_text = pick("#1b4a94", "#cfe0fb"),

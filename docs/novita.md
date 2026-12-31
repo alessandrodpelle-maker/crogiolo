@@ -197,3 +197,19 @@ La chiusura del contenitore non usa più `podman diff` e i file temporanei resta
 - **Impostazioni**: se il file è rovinato se ne tiene una copia «.rotto» invece di perderlo.
 - **AppImage di Crogiolo**, oltre a .deb, .rpm e sorgente: parte anche su distro più vecchie.
 - **AppImage con la glibc inclusa**: quelle create con più script di avvio non partivano sulle distro più vecchie; ora sì.
+
+
+## 0.3.1
+
+- **Aggiornamento di Crogiolo con un clic**: avviso quando esce una versione nuova, con le novità; .deb, .rpm e AppImage. Ogni pacchetto si installa solo se è firmato da chi pubblica l'app. Il controllo è giornaliero e si può spegnere.
+- **Invia log su GitHub**: si sceglie con quale browser aprire la pagina (anche Flatpak e Snap; la scelta resta), oppure si copiano l'indirizzo e il log per usarli in un altro browser o su un altro computer. La finestra resta aperta: se in quel browser non hai fatto l'accesso ne provi subito un altro.
+- **Log più completi**: quante volte e per quanto il lavoro è stato in pausa (le pause non contano nei tempi), le azioni fatte nell'app prima e durante il lavoro, il formato con cui Crogiolo è installato e, nella Diagnosi, i tentativi fatti con opzioni di compatibilità. Password e indirizzi e-mail non si scrivono mai.
+- **Versione vera dei progetti presi da git**: per esempio `3.6.0~dev+git20261230.943d468` invece di `0.0+git20261230.943d468`. Una versione di prova risulta più vecchia di quella definitiva con lo stesso numero, e chi ha il pacchetto `0.0` passa a quello nuovo.
+- **Finestra**: si apre a 900×600 e, dopo averla massimizzata, torna sempre alla misura di prima.
+- **Informazioni**: si legge se Crogiolo è installato come .deb, .rpm o AppImage, o compilato dal sorgente.
+- **AppImage create**: contengono i moduli per scrivere con IBus e Fcitx, perché quelli del PC possono non andare d'accordo con le librerie incluse; la prova finale avvisa quando succede con altre librerie.
+- **Codice C vecchio con compilatori nuovi**: `-std=gnu17` e `-fcommon` si provano insieme, con un tentativo in meno.
+- **AppImage di Crogiolo**: browser, file e cartelle si aprono senza le librerie dell'AppImage.
+- **Wayland**: la finestra di Crogiolo ha la sua icona nella barra del titolo e in quella delle applicazioni.
+- **Log lunghi inviati a GitHub**: si tolgono prima le righe sui pacchetti installati, e ogni fase conserva la sua parte (prima poteva mancare tutta la compilazione). L'avviso sul file completo si nota di più e un pulsante apre la sua cartella.
+- **Tempi dei passi**: la prova dell'AppImage ha la sua durata vera; con il limite della CPU non compare più «forwarding signal 18 to container» a lavoro finito.
