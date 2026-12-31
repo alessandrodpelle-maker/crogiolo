@@ -45,6 +45,10 @@ sh packaging/build-appimage.sh "$APPIMAGE"
 }
 mv "$APPIMAGE" "$OUT/Crogiolo-x86_64.AppImage"
 
+# Nel log, per confrontare una versione con la precedente quando cambia la dimensione.
+echo "== File dentro l'AppImage"
+(cd "$WORK" && "$OUT/Crogiolo-x86_64.AppImage" --appimage-extract >/dev/null && cd squashfs-root && find . -type f -printf '%s %P\n' | sort -rn)
+
 echo "== Elenco da firmare"
 "$EXE" --crea-aggiornamento "$OUT"
 ls -l "$OUT"
