@@ -416,6 +416,25 @@ fn replace(old: &Path, new: &Path) -> std::io::Result<()> {
     std::fs::rename(new, old)
 }
 
+/// La cartella è gestita da AM o AppMan: accanto all'AppImage tengono il loro script.
+fn managed_by_am(appimage: &Path) -> bool {
+    appimage.with_file_name("AM-updater").is_file()
+}
+
+/// AM e AppMan ricordano in `version` l'indirizzo da cui hanno scaricato l'AppImage: se resta quello
+/// vecchio mostrano la versione di prima, e al loro aggiornamento riscaricano la stessa. Si cambia
+/// solo un indirizzo di questo repository.
+fn tell_am(appimage: &Path, r: &Release, p: &Package) -> std::io::Result<()> {
+    let base = format!("https://github.com/{}/releases/download/", crate::report::REPO);
+    let file = appimage.with_file_name("version");
+    if !managed_by_am(appimage) || !std::fs::read_to_string(&file).is_ok_and(|t| t.starts_with(&base)) {
+        return Ok(());
+    }
+    std::fs::write(file, format!("{base}v{}/{}\n", r.version, p.name))
+}
+
+const NOT_WRITABLE: &str = "Non posso scrivere nella cartella dell'AppImage: spostala nella tua cartella home, oppure scarica la nuova versione da GitHub.";
+const NOT_WRITABLE_AM: &str = "Non posso scrivere nella cartella in cui AM ha installato Crogiolo: aggiornalo dall'utente che l'ha installato, con il comando «am -u crogiolo».";
 const BUSY: &str = "Puoi aggiornare quando i lavori in corso e in coda sono finiti.";
 const NOT_GENUINE: &str = "Il file scaricato non è quello firmato da chi pubblica Crogiolo: l'ho cancellato e non ho cambiato niente.";
 
@@ -428,7 +447,7 @@ fn update(r: &Release, ctx: &Ctx) -> Result<(), String> {
         Kind::AppImage(f) => {
             let d = f.parent().unwrap_or(Path::new("/")).join(".crogiolo-aggiornamento");
             let _ = std::fs::remove_dir_all(&d);
-            std::fs::create_dir(&d).map_err(|_| "Non posso scrivere nella cartella dell'AppImage: spostala nella tua cartella home, oppure scarica la nuova versione da GitHub.")?;
+            std::fs::create_dir(&d).map_err(|_| if managed_by_am(f) { NOT_WRITABLE_AM } else { NOT_WRITABLE })?;
             d
         }
         _ => temp_dir().ok_or(NetError::Full.text())?,
@@ -456,7 +475,12 @@ fn update_in(dir: &Path, kind: &Kind, p: &Package, r: &Release, ctx: &Ctx) -> Re
         if ctx.cancel.load(Ordering::SeqCst) {
             return Err(NetError::Cancelled.text().into());
         }
-        return replace(old, &file).map_err(|e| format!("Non riesco a sostituire l'AppImage: {e}"));
+        replace(old, &file).map_err(|e| format!("Non riesco a sostituire l'AppImage: {e}"))?;
+        // L'aggiornamento è riuscito comunque: al massimo AM riscarica la stessa versione.
+        if let Err(e) = tell_am(old, r, p) {
+            ctx.line(format!("Versione non registrata per AM/AppMan: {e}"));
+        }
+        return Ok(());
     }
     let (from, copy) = crate::longnames::for_root(&file);
     let ok = crate::runner::run_steps(&[install_step(crate::pkgmgr::current(), &from, p)], ctx);
@@ -1040,5 +1064,29 @@ if std::env::consts::ARCH == "x86_64" {
         std::fs::write(d.join("crogiolo_0.0.1_amd64.deb"), "x").unwrap();
         assert!(create(&d, &[]).is_err());
         std::fs::remove_dir_all(&d).unwrap();
+    }
+
+    #[test]
+    fn versione_per_am() {
+        let d = std::env::temp_dir().join(format!("ci-am-{}", std::process::id()));
+        std::fs::create_dir_all(&d).unwrap();
+        let (app, version) = (d.join("crogiolo"), d.join("version"));
+        let p = Package { kind: "appimage".into(), arch: "x86_64".into(), name: "Crogiolo-x86_64.AppImage".into(), size: 1, sha256: String::new() };
+        let r = Release { version: "9.9.9".into(), news_it: vec![], news_en: vec![], packages: vec![] };
+        let ours = "https://github.com/alessandrodpelle-maker/crogiolo/releases/download/v0.3.1/Crogiolo-x86_64.AppImage\n";
+        let after = |before: &str| {
+            std::fs::write(&version, before).unwrap();
+            tell_am(&app, &r, &p).unwrap();
+            std::fs::read_to_string(&version).unwrap()
+        };
+        // Un file «version» qualunque, senza AM, non si tocca.
+        assert_eq!(after(ours), ours);
+        std::fs::write(d.join("AM-updater"), "").unwrap();
+        assert_eq!(after(ours), ours.replace("0.3.1", "9.9.9"));
+        assert_eq!(after("https://example.org/altro\n"), "https://example.org/altro\n");
+        std::fs::remove_file(&version).unwrap();
+        tell_am(&app, &r, &p).unwrap();
+        assert!(!version.exists());
+        let _ = std::fs::remove_dir_all(&d);
     }
 }
