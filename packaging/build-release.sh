@@ -38,7 +38,11 @@ CI_NAME=crogiolo CI_VER="$VERSION" \
 APPIMAGE="$WORK/appimage/crogiolo-$VERSION-x86_64.AppImage"
 [ -f "$APPIMAGE" ] || { echo "AppImage non creata: vedi il log qui sopra" >&2; exit 1; }
 sh packaging/build-appimage.sh "$APPIMAGE"
-[ "$(APPIMAGE_EXTRACT_AND_RUN=1 "$APPIMAGE" --version)" = "Crogiolo $VERSION" ] || { echo "L'AppImage non parte" >&2; exit 1; }
+# Deve partire anche su una distro più vecchia di quella dove è nata, con la glibc che ha dentro.
+[ "$(podman run --rm -v "$APPIMAGE:/app:ro" -w /tmp docker.io/library/debian:11 /app --appimage-extract-and-run --version)" = "Crogiolo $VERSION" ] || {
+    echo "L'AppImage non parte su Debian 11" >&2
+    exit 1
+}
 mv "$APPIMAGE" "$OUT/Crogiolo-x86_64.AppImage"
 
 echo "== Elenco da firmare"

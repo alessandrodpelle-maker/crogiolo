@@ -2489,7 +2489,11 @@ mod real {
             let file = out.join(crate::package::output_name_tagged(fmt, &meta, &super::file_tag(&d)));
             *crate::EXPECTED_PACKAGE.lock().unwrap() = Some((file, false));
         }
-        let (steps, notes) = super::steps(&dir, sys, &args.0, &args.1, &out, false, args.3).unwrap();
+        let (mut steps, notes) = super::steps(&dir, sys, &args.0, &args.1, &out, false, args.3).unwrap();
+        // Come l'app: linuxdeploy si scarica fuori, nel contenitore è in sola lettura.
+        if super::package_target().is_none() && !crate::package::linuxdeploy_cached() {
+            steps.splice(0..0, crate::package::linuxdeploy_download_steps());
+        }
         for n in notes {
             println!("NOTA {n}");
         }
