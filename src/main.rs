@@ -1840,13 +1840,10 @@ fn build_ui(application: &gtk::Application) {
 
 /// Novità mostrate in «Informazioni»: si aggiornano a ogni versione.
 const NEWS: &[&str] = &[
-    "Aggiornamento di Crogiolo con un clic, solo con pacchetti firmati; il controllo si può spegnere",
-    "«Invia log»: scegli con quale browser aprire GitHub, oppure copia l'indirizzo",
-    "Nel log ci sono anche le pause e ciò che hai fatto nell'app, passo per passo e senza dati personali",
-    "I progetti presi da git hanno la loro versione vera nel nome del pacchetto",
-    "La finestra si apre più piccola e, dopo averla massimizzata, torna alla misura di prima",
-    "In «Informazioni» e nel log si legge se Crogiolo è installato come .deb, .rpm o AppImage",
-    "AppImage: la scrittura con IBus e Fcitx non dipende più dalle librerie del PC",
+    "Nel log non finiscono più i testi incollati per sbaglio; i log della 0.3.1 si ripuliscono quando li invii o li esporti",
+    "AppImage dei programmi audio che usano JACK, come Qtractor: suonano anche se JACK non è acceso, attraverso PipeWire",
+    "In «Installati» l'icona di un programma compare subito, senza riaprire Crogiolo",
+    "Crogiolo installato con AM o AppMan: dopo l'aggiornamento con un clic anche loro vedono la versione nuova",
 ];
 
 /// Pagina «Informazioni»: versione, novità, licenza e dove segnalare un problema.

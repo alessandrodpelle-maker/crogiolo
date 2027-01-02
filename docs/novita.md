@@ -213,3 +213,12 @@ La chiusura del contenitore non usa più `podman diff` e i file temporanei resta
 - **Wayland**: la finestra di Crogiolo ha la sua icona nella barra del titolo e in quella delle applicazioni.
 - **Log lunghi inviati a GitHub**: si tolgono prima le righe sui pacchetti installati, e ogni fase conserva la sua parte (prima poteva mancare tutta la compilazione). L'avviso sul file completo si nota di più e un pulsante apre la sua cartella.
 - **Tempi dei passi**: la prova dell'AppImage ha la sua durata vera; con il limite della CPU non compare più «forwarding signal 18 to container» a lavoro finito.
+
+
+## 0.3.2
+
+- **Log senza testi incollati per sbaglio**: di ciò che si scrive nei campi entrano solo link di progetti, percorsi che esistono, nomi di pacchetto e versioni; del resto si scrive quanto è lungo. I log già salvati dalla 0.3.1 si ripuliscono quando si inviano o si esportano. Se nel campo del sorgente non c'è un link, l'app lo dice subito.
+- **Programmi audio che usano JACK** (per esempio Qtractor): ALSA conta come uscita audio solo se il programma la usa per suonare, non solo per il MIDI. Nelle AppImage il collegamento a PipeWire ha le librerie della sua stessa versione, perciò funziona anche sulle distro con un PipeWire più vecchio. Quelle già create vanno rifatte.
+- **Installati**: l'icona di un programma appena installato compare subito, senza riaprire Crogiolo.
+- **AM e AppMan**: dopo l'aggiornamento con un clic registrano la versione nuova e non la riscaricano. Se Crogiolo l'ha installato un altro utente, l'app dice come aggiornarlo. Aggiornando dalla 0.3.1 la versione registrata resta ancora quella vecchia: si corregge da sola al primo aggiornamento fatto con AM o AppMan.
+- **Chi usa Crogiolo da root**: gli strumenti per le AppImage si trovano anche nel contenitore.
